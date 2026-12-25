@@ -1489,6 +1489,56 @@ describe('Cursor alignment in polar charts that match the category instead of th
   });
 });
 
+describe('Tooltip position in a PieChart synchronised with a function', () => {
+  beforeEach(() => {
+    mockGetBoundingClientRect({ width: 100, height: 100 });
+  });
+
+  const unevenData = [50, 5, 5, 30, 5, 5].map((value, i) => ({ name: `Slice ${i}`, value }));
+  const slice = 3;
+  const sliceSelector = `.recharts-pie-sector:nth-child(${slice + 1})`;
+
+  const matchIndex = (_ticks: ReadonlyArray<TickItem>, data: MouseHandlerDataParam) => Number(data.activeTooltipIndex);
+
+  const SyncedPieChart = ({ children, size }: { children?: ReactNode; size: number }) => (
+    <PieChart width={size} height={size} syncId="pie" syncMethod={matchIndex}>
+      <Pie data={unevenData} dataKey="value" nameKey="name" isAnimationActive={false} />
+      <Tooltip />
+      {children}
+    </PieChart>
+  );
+
+  const SyncedLineChart = ({ children, size }: { children?: ReactNode; size: number }) => (
+    <LineChart width={size} height={size} data={unevenData} syncId="pie">
+      <XAxis dataKey="name" />
+      <Line dataKey="value" isAnimationActive={false} />
+      <Tooltip />
+      {children}
+    </LineChart>
+  );
+
+  it.each([
+    { name: 'another PieChart', Source: SyncedPieChart, sourceSelector: sliceSelector },
+    { name: 'a LineChart', Source: SyncedLineChart, sourceSelector: '.recharts-wrapper' },
+  ])('should place the tooltip on the matching slice, from $name', ({ Source, sourceSelector }) => {
+    const renderTestCase = createSynchronisedSelectorTestCase(
+      ({ children }) => <Source size={300}>{children}</Source>,
+      ({ children }) => <SyncedPieChart size={200}>{children}</SyncedPieChart>,
+    );
+    const { wrapperA, wrapperB, spyB } = renderTestCase(selectSynchronisedTooltipState);
+
+    // the fourth of six points of the LineChart; the PieChart uses the position of its slice instead of the pointer
+    showTooltipOnCoordinate(wrapperA, sourceSelector, { clientX: 179, clientY: 100 });
+    expectTooltipPayload(wrapperB, '', ['Slice 3 : 30']);
+
+    // Half of the pie, then two slices of 5% each, then the middle of the 30% slice: 270 degrees, straight down.
+    const coordinate = spyB.mock.lastCall?.[0].coordinate;
+    assertNotNull(coordinate);
+    expect(coordinate.x).toBeCloseTo(100, 1);
+    expect(coordinate.y).toBeCloseTo(138, 1);
+  });
+});
+
 describe('Tooltip coordinate bounding in synchronization', () => {
   beforeEach(() => {
     mockGetBoundingClientRect({ width: 100, height: 100 });

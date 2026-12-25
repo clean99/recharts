@@ -81,6 +81,7 @@ function useTooltipSyncEventsListener() {
   const layout = useChartLayout();
   const viewBox = useViewBox();
   const polarViewBox = useAppSelector(selectPolarViewBox);
+  const readState = useAppStateReader();
 
   const className = useAppSelector(state => state.rootProps.className);
   useEffect(() => {
@@ -235,7 +236,9 @@ function useTooltipSyncEventsListener() {
       const validateChartY = Math.min(y, viewBox.y + viewBox.height);
       const activeCoordinate: Coordinate | PolarCoordinate =
         (layout === 'centric' || layout === 'radial') && polarViewBox != null
-          ? getSynchronisedPolarCoordinate(layout, activeTick, polarViewBox, coordinate)
+          ? // Slices of a Pie do not sit at the evenly spaced ticks, so ask the item first, as `defaultIndex` does.
+            (readState()?.tooltip.tooltipItemPayloads[0]?.getPosition(String(activeTick.index)) ??
+            getSynchronisedPolarCoordinate(layout, activeTick, polarViewBox, coordinate))
           : {
               x: layout === 'horizontal' ? activeTick.coordinate : validateChartX,
               y: layout === 'horizontal' ? validateChartY : activeTick.coordinate,
@@ -257,7 +260,18 @@ function useTooltipSyncEventsListener() {
     return () => {
       eventCenter.off(TOOLTIP_SYNC_EVENT, listener);
     };
-  }, [className, dispatch, myEventEmitter, mySyncId, syncMethod, tooltipTicks, layout, viewBox, polarViewBox]);
+  }, [
+    className,
+    dispatch,
+    myEventEmitter,
+    mySyncId,
+    syncMethod,
+    tooltipTicks,
+    layout,
+    viewBox,
+    polarViewBox,
+    readState,
+  ]);
 }
 
 /**
