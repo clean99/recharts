@@ -62,6 +62,8 @@ import { selectTooltipPayloadSearcher } from '../../../src/state/selectors/selec
 import { expectLastCalledWith } from '../../helper/expectLastCalledWith';
 import { selectChartViewBox } from '../../../src/state/selectors/selectChartOffsetInternal';
 import { assertNotNull } from '../../helper/assertNotNull';
+import { TickItem } from '../../../src/util/types';
+import { MouseHandlerDataParam } from '../../../src/synchronisation/types';
 
 type TooltipSyncTestCase = {
   // For identifying which test is running
@@ -1361,6 +1363,129 @@ describe('Cursor alignment between charts with different scales', () => {
     const synchronisedCursor = getBarCursor(barChartWrapper);
 
     expect(synchronisedCursor).toEqual(directCursor);
+  });
+});
+
+describe('Cursor alignment in polar charts that match the category instead of the index', () => {
+  beforeEach(() => {
+    mockGetBoundingClientRect({ width: 100, height: 100 });
+  });
+
+  const reversedData = [...PageData].reverse();
+
+  const matchLabel = (ticks: ReadonlyArray<TickItem>, data: MouseHandlerDataParam) =>
+    ticks.findIndex(tick => tick.value === data.activeLabel);
+
+  type PolarSyncTestProps = {
+    children?: ReactNode;
+    size: number;
+    data: typeof PageData;
+    syncMethod?: 'value' | typeof matchLabel;
+  };
+
+  const SyncedRadarChart = ({ children, size, data, syncMethod }: PolarSyncTestProps) => (
+    <RadarChart width={size} height={size} data={data} syncId="polar" syncMethod={syncMethod}>
+      <PolarAngleAxis dataKey="name" />
+      <Radar dataKey="uv" isAnimationActive={false} />
+      <Tooltip />
+      {children}
+    </RadarChart>
+  );
+
+  const SyncedRadialBarChart = ({ children, size, data, syncMethod }: PolarSyncTestProps) => (
+    <RadialBarChart width={size} height={size} data={data} syncId="polar" syncMethod={syncMethod}>
+      <PolarAngleAxis type="number" />
+      <PolarRadiusAxis dataKey="name" type="category" />
+      <RadialBar dataKey="uv" isAnimationActive={false} />
+      <Tooltip />
+      {children}
+    </RadialBarChart>
+  );
+
+  const SyncedLineChart = ({ children, size, data }: PolarSyncTestProps) => (
+    <LineChart width={size} height={size} data={data} syncId="polar">
+      <XAxis dataKey="name" />
+      <Line dataKey="uv" isAnimationActive={false} />
+      <Tooltip />
+      {children}
+    </LineChart>
+  );
+
+  function getCursorPath(wrapper: Element): string | null {
+    const cursor = wrapper.querySelector('.recharts-tooltip-cursor');
+    assertNotNull(cursor);
+    return cursor.getAttribute('d');
+  }
+
+  describe.each([
+    { method: 'value', syncMethod: 'value' as const },
+    { method: 'a function', syncMethod: matchLabel },
+  ])('when syncMethod is $method', ({ syncMethod }) => {
+    it.each([
+      {
+        name: 'RadarChart from another RadarChart',
+        Source: SyncedRadarChart,
+        Receiver: SyncedRadarChart,
+        sourcePointer: { clientX: 200, clientY: 180 },
+        receiverPointer: { clientX: 100, clientY: 160 },
+        expected: { x: 100, y: 138.2 },
+      },
+      {
+        name: 'RadarChart from a LineChart',
+        Source: SyncedLineChart,
+        Receiver: SyncedRadarChart,
+        sourcePointer: { clientX: 121, clientY: 100 },
+        receiverPointer: { clientX: 100, clientY: 160 },
+        expected: { x: 100, y: 176 },
+      },
+      {
+        name: 'RadialBarChart from another RadialBarChart',
+        Source: SyncedRadialBarChart,
+        Receiver: SyncedRadialBarChart,
+        sourcePointer: { clientX: 190, clientY: 180 },
+        receiverPointer: { clientX: 145, clientY: 100 },
+        expected: { x: 135.47, y: 126.6 },
+      },
+      {
+        name: 'RadialBarChart from a LineChart',
+        Source: SyncedLineChart,
+        Receiver: SyncedRadialBarChart,
+        sourcePointer: { clientX: 121, clientY: 100 },
+        receiverPointer: { clientX: 145, clientY: 100 },
+        expected: { x: 55.67, y: 100 },
+      },
+    ])('should mark the same category in a $name', ({ Source, Receiver, sourcePointer, receiverPointer, expected }) => {
+      const renderTestCase = createSynchronisedSelectorTestCase(
+        ({ children }) => (
+          <Source size={300} data={PageData}>
+            {children}
+          </Source>
+        ),
+        ({ children }) => (
+          <Receiver size={200} data={reversedData} syncMethod={syncMethod}>
+            {children}
+          </Receiver>
+        ),
+      );
+      const { wrapperA, wrapperB, spyB } = renderTestCase(state =>
+        selectActiveCoordinate(state, 'axis', 'hover', undefined),
+      );
+
+      showTooltipOnCoordinate(wrapperB, '.recharts-wrapper', receiverPointer);
+      expectTooltipPayload(wrapperB, 'Page C', ['uv : 300']);
+      const directCursor = getCursorPath(wrapperB);
+      hideTooltip(wrapperB, '.recharts-wrapper');
+
+      showTooltipOnCoordinate(wrapperA, '.recharts-wrapper', sourcePointer);
+      expectTooltipPayload(wrapperA, 'Page C', ['uv : 300']);
+      expectTooltipPayload(wrapperB, 'Page C', ['uv : 300']);
+      expect(getCursorPath(wrapperB)).toBe(directCursor);
+
+      const coordinate = spyB.mock.lastCall?.[0];
+      assertNotNull(coordinate);
+      expect(coordinate.x).toBeCloseTo(expected.x, 1);
+      expect(coordinate.y).toBeCloseTo(expected.y, 1);
+    });
   });
 });
 

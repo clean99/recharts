@@ -6,13 +6,23 @@ import { eventCenter, TOOLTIP_SYNC_EVENT, ZOOM_SYNC_EVENT } from '../util/Events
 import { createEventEmitter } from '../state/optionsSlice';
 import { setSyncInteraction, TooltipIndex, TooltipSyncState } from '../state/tooltipSlice';
 import { selectTooltipDataKey } from '../state/selectors/selectors';
-import { Coordinate, TickItem, TooltipEventType } from '../util/types';
+import {
+  Coordinate,
+  isPolarCoordinate,
+  PolarCoordinate,
+  PolarLayout,
+  PolarViewBoxRequired,
+  TickItem,
+  TooltipEventType,
+} from '../util/types';
 import { TooltipTrigger } from '../chart/types';
 import { selectActiveTooltipGraphicalItemId, selectTooltipAxisTicks } from '../state/selectors/tooltipSelectors';
+import { selectPolarViewBox } from '../state/selectors/polarAxisSelectors';
 import { selectSynchronisedTooltipState } from './syncSelectors';
 import { useChartLayout, useViewBox } from '../context/chartLayoutContext';
 import { ActiveLabel, MouseHandlerDataParam } from './types';
 import { noop } from '../util/DataUtils';
+import { getActivePolarCoordinate } from '../util/getActiveCoordinate';
 import { setValueAxisFit, setZoom } from '../state/zoomSlice';
 import type { ValueAxisFit, ZoomState } from '../state/zoomSlice';
 import { changedZoomViewport, viewportsEqual } from '../util/zoom/viewport';
@@ -27,6 +37,28 @@ type IncomingZoomUpdate = {
   viewport: ZoomState;
   sequence: number;
 };
+
+/**
+ * The tick of a polar chart is an angle (centric layout) or a radius (radial layout), not a pixel.
+ * The other of the two follows the pointer in the source chart. A cartesian source has neither,
+ * so then use the middle angle or the outer radius, as `defaultIndex` does.
+ */
+function getSynchronisedPolarCoordinate(
+  layout: PolarLayout,
+  activeTick: TickItem,
+  polarViewBox: PolarViewBoxRequired,
+  sourceCoordinate: Coordinate | PolarCoordinate,
+): PolarCoordinate {
+  const { startAngle, endAngle, outerRadius } = polarViewBox;
+  const pointer =
+    isPolarCoordinate(sourceCoordinate) && sourceCoordinate.outerRadius > 0
+      ? {
+          angle: sourceCoordinate.angle,
+          radius: sourceCoordinate.radius * (outerRadius / sourceCoordinate.outerRadius),
+        }
+      : { angle: (startAngle + endAngle) / 2, radius: outerRadius };
+  return getActivePolarCoordinate(layout, [activeTick], activeTick.index, { ...polarViewBox, ...pointer });
+}
 
 /**
  * Listens for tooltip sync events from other charts and dispatches the appropriate
@@ -48,6 +80,7 @@ function useTooltipSyncEventsListener() {
   const tooltipTicks = useAppSelector(selectTooltipAxisTicks);
   const layout = useChartLayout();
   const viewBox = useViewBox();
+  const polarViewBox = useAppSelector(selectPolarViewBox);
 
   const className = useAppSelector(state => state.rootProps.className);
   useEffect(() => {
@@ -200,10 +233,13 @@ function useTooltipSyncEventsListener() {
       const { x, y } = coordinate;
       const validateChartX = Math.min(x, viewBox.x + viewBox.width);
       const validateChartY = Math.min(y, viewBox.y + viewBox.height);
-      const activeCoordinate: Coordinate = {
-        x: layout === 'horizontal' ? activeTick.coordinate : validateChartX,
-        y: layout === 'horizontal' ? validateChartY : activeTick.coordinate,
-      };
+      const activeCoordinate: Coordinate | PolarCoordinate =
+        (layout === 'centric' || layout === 'radial') && polarViewBox != null
+          ? getSynchronisedPolarCoordinate(layout, activeTick, polarViewBox, coordinate)
+          : {
+              x: layout === 'horizontal' ? activeTick.coordinate : validateChartX,
+              y: layout === 'horizontal' ? validateChartY : activeTick.coordinate,
+            };
 
       const syncAction = setSyncInteraction({
         active: action.payload.active,
@@ -221,7 +257,7 @@ function useTooltipSyncEventsListener() {
     return () => {
       eventCenter.off(TOOLTIP_SYNC_EVENT, listener);
     };
-  }, [className, dispatch, myEventEmitter, mySyncId, syncMethod, tooltipTicks, layout, viewBox]);
+  }, [className, dispatch, myEventEmitter, mySyncId, syncMethod, tooltipTicks, layout, viewBox, polarViewBox]);
 }
 
 /**
