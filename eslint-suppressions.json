@@ -561,11 +561,6 @@
       "count": 1
     }
   },
-  "src/state/types/StackedGraphicalItem.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "src/theme/graphicalItemIdentity.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
@@ -1055,11 +1050,6 @@
     },
     "@typescript-eslint/no-explicit-any": {
       "count": 4
-    }
-  },
-  "test/util/getSliced.spec.ts": {
-    "@typescript-eslint/consistent-type-assertions": {
-      "count": 2
     }
   },
   "test/util/svgPropertiesNoEvents.spec.tsx": {
