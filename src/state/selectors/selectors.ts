@@ -4,7 +4,7 @@ import { RechartsRootState } from '../store';
 import { TooltipIndex, TooltipInteractionState, TooltipPayload, TooltipPayloadConfiguration } from '../tooltipSlice';
 import { Coordinate, DataKey, PolarCoordinate, TooltipEventType } from '../../util/types';
 import { TooltipTrigger } from '../../chart/types';
-import { selectChartDataWithIndexes } from './dataSelectors';
+import { selectChartDataState } from './dataSelectors';
 import {
   selectPlaceTooltipIndex,
   selectResolvedAxisInteractionState,
@@ -154,7 +154,7 @@ export const selectTooltipPayload: (
   [
     selectTooltipPayloadConfigurations,
     selectActiveIndex,
-    selectChartDataWithIndexes,
+    selectChartDataState,
     selectTooltipAxisDataKey,
     selectActiveLabel,
     selectTooltipPayloadSearcher,

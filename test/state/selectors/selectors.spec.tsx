@@ -32,12 +32,7 @@ import {
   TooltipPayloadConfiguration,
   TooltipPayloadEntry,
 } from '../../../src/state/tooltipSlice';
-import {
-  ChartDataState,
-  initialChartDataState,
-  setChartData,
-  setDataStartEndIndexes,
-} from '../../../src/state/chartDataSlice';
+import { ChartDataState, initialChartDataState, setChartData } from '../../../src/state/chartDataSlice';
 import { TooltipTrigger } from '../../../src/chart/types';
 import { produceState } from '../../helper/produceState';
 import { arrayTooltipSearcher } from '../../../src/state/optionsSlice';
@@ -74,7 +69,7 @@ import {
 } from '../../helper/selectorTestHelpers';
 import { selectActivePropsFromChartPointer } from '../../../src/state/selectors/selectActivePropsFromChartPointer';
 import { selectActiveTooltipIndex, selectTooltipAxisTicks } from '../../../src/state/selectors/tooltipSelectors';
-import { selectChartDataWithIndexes } from '../../../src/state/selectors/dataSelectors';
+import { selectChartDataState } from '../../../src/state/selectors/dataSelectors';
 import { KeyboardGestureConfig, useKeyboardGesture } from '../../../src/chart/zoom/keyboardGesture';
 import { zoomBindingsX } from '../../../src/chart/zoom/zoomBindingPresets';
 import { useTooltipEventType } from '../../../src/state/selectors/selectTooltipEventType';
@@ -518,11 +513,7 @@ describe('selectTooltipPayload', () => {
         activeGraphicalItemId: tooltipSettings.settings.graphicalItemId,
       }),
     );
-    store.dispatch(setDataStartEndIndexes({ startIndex: 1, endIndex: 10 }));
-    /*
-     * Brush start and end indexes address the chart-level data array.
-     * The item's own data is used as given, so index 0 is its first entry.
-     */
+    // The item's own data is used as given, so index 0 is its first entry.
     const expectedEntry: TooltipPayloadEntry = {
       name: 1,
       dataKey: 'y',
@@ -616,8 +607,6 @@ describe('selectTooltipPayload', () => {
         { name: 'Page B', pv: 200 },
         { name: 'Page A', pv: 300 },
       ],
-      dataStartIndex: 0,
-      dataEndIndex: 2,
     };
     const tooltipPayloadConfiguration: TooltipPayloadConfiguration = {
       settings: {
@@ -653,8 +642,6 @@ describe('selectTooltipPayload', () => {
         { name: 'Page B', pv: 200 },
         { name: 'Page A', pv: 300 },
       ],
-      dataStartIndex: 0,
-      dataEndIndex: 2,
     };
     const tooltipPayloadConfiguration: TooltipPayloadConfiguration = {
       settings: {
@@ -1378,7 +1365,7 @@ describe('active axis tooltip when the tooltip axis has no ticks', () => {
       throw new Error('Chart store was not captured');
     }
     expect(selectTooltipAxisTicks(state)).toEqual([]);
-    expect(selectChartDataWithIndexes(state).chartData).toHaveLength(2);
+    expect(selectChartDataState(state).chartData).toHaveLength(2);
     expect(selectActiveIndex(state, 'axis', 'hover', undefined)).toBeNull();
     expect(selectActiveCoordinate(state, 'axis', 'hover', undefined)).toBeUndefined();
     expect(container.querySelector('.recharts-tooltip-wrapper')).toHaveStyle({ visibility: 'hidden' });

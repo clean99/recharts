@@ -39,8 +39,6 @@ function withCategoryAxis(
 describe('combineDisplayedStackedData', () => {
   const emptyChartDataState: ChartDataState = {
     chartData: [],
-    dataStartIndex: 0,
-    dataEndIndex: 0,
     computedData: undefined,
   };
 

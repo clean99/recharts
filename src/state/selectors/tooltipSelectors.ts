@@ -65,7 +65,7 @@ import { isNotNil } from '../../util/DataUtils';
 import { isWellBehavedNumber } from '../../util/isWellBehavedNumber';
 import { pickAxisType } from './pickAxisType';
 import { AppliedChartData, ChartData } from '../chartDataSlice';
-import { selectChartDataWithIndexes, selectChartDataSliceWithIndexes } from './dataSelectors';
+import { selectChartDataArray, selectChartDataState } from './dataSelectors';
 import { GraphicalItemSettings } from '../graphicalItemsSlice';
 import { ReferenceAreaSettings, ReferenceDotSettings, ReferenceLineSettings } from '../referenceElementsSlice';
 import { selectChartName, selectReverseStackOrder, selectStackOffsetType } from './rootPropsSelectors';
@@ -171,13 +171,10 @@ const selectAnyTooltipItemUsesChartData: (state: RechartsRootState) => boolean =
 );
 
 /**
- * Data for tooltip always use the data with indexes set by a Brush,
- * and never accept the isPanorama flag:
- * because Tooltip never displays inside the panorama anyway
- * so we don't need to worry what would happen there.
+ * Data for tooltip: all of it. Zoom keeps all the data, and the Tooltip never displays inside the panorama.
  */
 export const selectTooltipDisplayedData: (state: RechartsRootState) => ChartData = createSelector(
-  [selectTooltipGraphicalItemsData, selectChartDataWithIndexes],
+  [selectTooltipGraphicalItemsData, selectChartDataArray],
   combineDisplayedData,
 );
 
@@ -195,7 +192,7 @@ const selectTooltipStackedItemsWithCategoryAxis = createSelector(
     })),
 );
 const selectTooltipStackedData: (state: RechartsRootState) => DisplayedStackedData = createSelector(
-  [selectTooltipStackedItemsWithCategoryAxis, selectChartDataWithIndexes],
+  [selectTooltipStackedItemsWithCategoryAxis, selectChartDataState],
   combineDisplayedStackedData,
 );
 
@@ -204,7 +201,7 @@ const selectAllTooltipAppliedValues: (state: RechartsRootState) => AppliedChartD
     selectTooltipDisplayedData,
     selectTooltipAxis,
     selectAllGraphicalItemsSettings,
-    selectChartDataWithIndexes,
+    selectChartDataArray,
     selectAnyTooltipItemUsesChartData,
     selectTooltipGraphicalItemsData,
     selectChartLayout,
@@ -241,7 +238,7 @@ const selectTooltipStackGroups: (state: RechartsRootState) => Record<StackId, St
 const selectTooltipDomainOfStackGroups: (state: RechartsRootState) => NumberDomain | undefined = createSelector(
   [
     selectTooltipStackGroups,
-    selectChartDataWithIndexes,
+    selectChartDataArray,
     selectTooltipAxisType,
     selectTooltipDomainFromUserPreferences,
     selectAllErrorBarSettings,
@@ -261,7 +258,7 @@ const selectDomainOfAllAppliedNumericalValuesIncludingErrorValues: (
     selectTooltipItemsSettingsExceptStacked,
     selectAllErrorBarSettings,
     selectTooltipAxisType,
-    selectChartDataSliceWithIndexes,
+    selectChartDataArray,
     selectChartLayout,
   ],
   combineDomainOfAllAppliedNumericalValuesIncludingErrorValues,
@@ -819,7 +816,7 @@ export const selectActiveTooltipPayload: (state: RechartsRootState) => TooltipPa
   [
     selectTooltipPayloadConfigurations,
     selectActiveTooltipIndex,
-    selectChartDataWithIndexes,
+    selectChartDataState,
     selectTooltipAxisDataKey,
     selectActiveLabel,
     selectTooltipPayloadSearcher,

@@ -17,7 +17,7 @@ import { CartesianViewBoxRequired, ChartOffsetInternal, DataKey, LayoutType, Tic
 import { BarRectangleItem, computeBarRectangles } from '../../cartesian/Bar';
 import { selectChartLayout } from '../../context/chartLayoutContext';
 import { ChartData } from '../chartDataSlice';
-import { selectChartDataWithIndexesIfNotInPanoramaPosition3 } from './dataSelectors';
+import { selectChartDataState } from './dataSelectors';
 import { selectAxisViewBox, selectChartOffsetInternal } from './selectChartOffsetInternal';
 import { selectBarCategoryGap, selectBarGap, selectRootBarSize, selectRootMaxBarSize } from './rootPropsSelectors';
 import { AllStackGroups, StackDataPoint, StackSeriesIdentifier } from '../../util/stacks/stackTypes';
@@ -171,7 +171,7 @@ export type BarWithPosition = {
    * This structure limits us to having one dataKey only once per stack which I think is reasonable.
    * People who want to have the same data twice can duplicate their data to have two distinct dataKeys.
    */
-  dataKeys: ReadonlyArray<DataKey<any>>;
+  dataKeys: ReadonlyArray<DataKey<unknown>>;
   /**
    * Position of this stack in absolute pixels measured from the start of the chart
    */
@@ -335,7 +335,7 @@ export const selectBarRectangles: (
     selectYAxisTicks,
     selectBarPosition,
     selectChartLayout,
-    selectChartDataWithIndexesIfNotInPanoramaPosition3,
+    selectChartDataState,
     selectAxisBandSize,
     selectStackedDataOfItem,
     selectStackedMinPointSizeShift,
@@ -351,7 +351,7 @@ export const selectBarRectangles: (
     yAxisTicks,
     pos: BarPositionPosition | undefined,
     layout: LayoutType,
-    { chartData, dataStartIndex, dataEndIndex },
+    { chartData },
     bandSize,
     stackedData,
     stackedMinPointSizeShift: ReadonlyArray<number> | undefined,
@@ -377,7 +377,7 @@ export const selectBarRectangles: (
     if (data != null && data.length > 0) {
       displayedData = data;
     } else {
-      displayedData = chartData?.slice(dataStartIndex, dataEndIndex + 1);
+      displayedData = chartData;
     }
 
     if (displayedData == null) {
@@ -399,7 +399,6 @@ export const selectBarRectangles: (
       displayedData,
       offset,
       cells,
-      dataStartIndex,
     });
   },
 );
