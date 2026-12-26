@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { describe, it, expect } from 'vitest';
 import { createSelectorTestCase } from '../helper/createSelectorTestCase';
-import { Bar, BarChart, BarStack, RechartsThemeProvider } from '../../src';
+import { Bar, BarChart, BarStack, Cell, RechartsThemeProvider } from '../../src';
 import { PageData } from '../_data';
 import { inflateRadius, useBarStackClipPathUrl, useStackId } from '../../src/cartesian/BarStack';
 import { expectLastCalledWith } from '../helper/expectLastCalledWith';
@@ -185,6 +185,31 @@ describe('BarStack', () => {
           height: rect.height + 6,
           radius: '11',
         })),
+      );
+    });
+  });
+
+  describe('clipPath when bars can draw outside of their rectangle', () => {
+    const renderTestCase = createSelectorTestCase(({ children }) => (
+      <BarChart width={200} height={200} data={PageData}>
+        <BarStack stackId="custom-options" radius={8}>
+          <Bar dataKey="uv" transform="translate(9 0)" activeBar={{ style: { scale: 2 } }} isAnimationActive={false} />
+          <Bar dataKey="pv" shape={{ radius: 4 }} isAnimationActive={false}>
+            {PageData.map(entry => (
+              <Cell key={entry.name} fill="#8884d8" />
+            ))}
+          </Bar>
+          {children}
+        </BarStack>
+        <Bar dataKey="amt" isAnimationActive={false} />
+      </BarChart>
+    ));
+
+    it('should keep one clip path per data entry in a chart without zoom', () => {
+      const { container } = renderTestCase();
+      expectBarStackClipRects(
+        container,
+        stackRects200x200.map(rect => ({ ...rect, radius: '8' })),
       );
     });
   });

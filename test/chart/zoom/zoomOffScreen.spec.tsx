@@ -8,6 +8,7 @@ import {
   Bar,
   BarChart,
   BarShapeProps,
+  BarStack,
   Cell,
   Brush,
   Dot,
@@ -21,7 +22,7 @@ import {
   YAxis,
   ZoomAndPan,
 } from '../../../src';
-import type { UseZoomResult, ZoomViewport } from '../../../src';
+import type { BarProps, UseZoomResult, ZoomViewport } from '../../../src';
 import { createSelectorTestCase } from '../../helper/createSelectorTestCase';
 import { assertNotNull } from '../../helper/assertNotNull';
 
@@ -631,6 +632,228 @@ describe('elements outside of the zoomed plot area', () => {
       setViewport({ x: { start: 0.5, end: 0.6 } });
       expect(count(container, '.recharts-brush .recharts-errorBar')).toBe(COUNT);
       expect(count(container, '.recharts-errorBar')).toBe(COUNT + 12);
+    });
+  });
+
+  describe('BarStack clip paths', () => {
+    const stackData = Array.from({ length: COUNT }, (_, i) => ({ name: `#${i}`, uv: 10 + (i % 7), pv: 20 + (i % 5) }));
+    const STACK_CLIP_PATH = 'clipPath[id^="recharts-bar-stack-clip-path"]';
+
+    function renderStacked(barProps: Partial<BarProps> = {}, children?: ReactNode) {
+      return render(
+        <BarChart {...size} data={stackData}>
+          <XAxis dataKey="name" hide />
+          <BarStack radius={8}>
+            <Bar dataKey="uv" isAnimationActive={false} {...barProps} />
+            <Bar dataKey="pv" isAnimationActive={false} {...barProps} />
+          </BarStack>
+          <ZoomAndPan />
+          <Probe />
+          {children}
+        </BarChart>,
+      );
+    }
+
+    const stackClipPathIds = (container: Element): string[] =>
+      Array.from(container.querySelectorAll(STACK_CLIP_PATH)).map(clipPath => clipPath.id);
+
+    /** Every rendered bar points at a clip path that exists in the document. */
+    function expectBarsReferenceExistingClipPaths(container: Element) {
+      const ids = new Set(stackClipPathIds(container));
+      const bars = Array.from(container.querySelectorAll('.recharts-bar-rectangle'));
+      expect(bars.length).toBeGreaterThan(0);
+      bars.forEach(bar => {
+        const clipPath = bar.getAttribute('clip-path');
+        assertNotNull(clipPath);
+        expect(clipPath).toMatch(/^url\(#.+\)$/);
+        const id = clipPath.replace(/^url\(#/, '').replace(/\)$/, '');
+        expect(ids.has(id), `bar references missing clip path ${id}`).toBe(true);
+      });
+    }
+
+    it('are not rendered for bars that zoom moved out of sight, and every visible bar keeps its clip path', () => {
+      const { container } = renderStacked();
+      expect(count(container, STACK_CLIP_PATH)).toBe(COUNT);
+      expect(count(container, '.recharts-bar-rectangle')).toBe(COUNT * 2);
+
+      setViewport({ x: { start: 0.5, end: 0.6 } });
+
+      expect(count(container, '.recharts-bar-rectangle')).toBe(28);
+      expect(count(container, STACK_CLIP_PATH)).toBe(14);
+      const indexes = stackClipPathIds(container).map(id => Number(id.slice(id.lastIndexOf('-') + 1)));
+      // The clip paths keep the original data index of the visible positions.
+      expect(indexes).toEqual(Array.from({ length: 14 }, (_, i) => 48 + i));
+      expectBarsReferenceExistingClipPaths(container);
+    });
+
+    it('come back when the chart zooms out or pans to them', () => {
+      const { container } = renderStacked();
+      setViewport({ x: { start: 0, end: 0.1 } });
+      expect(count(container, STACK_CLIP_PATH)).toBe(12);
+      setViewport({ x: { start: 0.5, end: 0.6 } });
+      expect(count(container, STACK_CLIP_PATH)).toBe(14);
+      setViewport({ x: { start: 0, end: 1 } });
+      expect(count(container, STACK_CLIP_PATH)).toBe(COUNT);
+      expectBarsReferenceExistingClipPaths(container);
+    });
+
+    it('are skipped even when the stack has no radius', () => {
+      const { container } = render(
+        <BarChart {...size} data={stackData}>
+          <XAxis dataKey="name" hide />
+          <BarStack>
+            <Bar dataKey="uv" isAnimationActive={false} />
+            <Bar dataKey="pv" isAnimationActive={false} />
+          </BarStack>
+          <ZoomAndPan />
+          <Probe />
+        </BarChart>,
+      );
+      expect(count(container, STACK_CLIP_PATH)).toBe(COUNT);
+      setViewport({ x: { start: 0.5, end: 0.6 } });
+      expect(count(container, STACK_CLIP_PATH)).toBe(14);
+      expectBarsReferenceExistingClipPaths(container);
+    });
+
+    it('are skipped along the category axis of a vertical chart', () => {
+      const { container } = render(
+        <BarChart {...size} data={stackData} layout="vertical">
+          <XAxis type="number" hide />
+          <YAxis type="category" dataKey="name" hide />
+          <BarStack radius={8}>
+            <Bar dataKey="uv" isAnimationActive={false} />
+            <Bar dataKey="pv" isAnimationActive={false} />
+          </BarStack>
+          <ZoomAndPan />
+          <Probe />
+        </BarChart>,
+      );
+      setViewport({ y: { start: 0.5, end: 0.6 } });
+      expect(count(container, '.recharts-bar-rectangle')).toBe(28);
+      expect(count(container, STACK_CLIP_PATH)).toBe(14);
+      expectBarsReferenceExistingClipPaths(container);
+    });
+
+    it('are all rendered when only the value axis is zoomed', () => {
+      const { container } = renderStacked();
+      setViewport({ y: { start: 0.9, end: 1 } });
+      expect(count(container, STACK_CLIP_PATH)).toBe(COUNT);
+      expectBarsReferenceExistingClipPaths(container);
+    });
+
+    it('are kept one more view away with a custom shape, which can draw outside of its bar', () => {
+      const spy = makeShapeSpy();
+      const { container } = renderStacked({ shape: spy.shape });
+      expect(spy.indexes()).toHaveLength(COUNT);
+      spy.reset();
+      setViewport({ x: { start: 0.5, end: 0.6 } });
+      // 10 visible positions from 50 to 59, and 10 more on each side
+      expect(count(container, '.recharts-bar-rectangle')).toBe(60);
+      expect(count(container, STACK_CLIP_PATH)).toBe(30);
+      expectBarsReferenceExistingClipPaths(container);
+    });
+
+    it('are kept when only one bar of the stack has a custom shape', () => {
+      const spy = makeShapeSpy();
+      const { container } = render(
+        <BarChart {...size} data={stackData}>
+          <XAxis dataKey="name" hide />
+          <BarStack radius={8}>
+            <Bar dataKey="uv" shape={spy.shape} isAnimationActive={false} />
+            <Bar dataKey="pv" isAnimationActive={false} />
+          </BarStack>
+          <ZoomAndPan />
+          <Probe />
+        </BarChart>,
+      );
+      setViewport({ x: { start: 0.5, end: 0.6 } });
+      expect(count(container, '.recharts-bar-rectangle')).toBe(30 + 14);
+      expect(count(container, STACK_CLIP_PATH)).toBe(30);
+      expectBarsReferenceExistingClipPaths(container);
+    });
+
+    it('are kept one more view away with a custom active bar', () => {
+      const { container } = renderStacked({ activeBar: () => <g className="custom" /> });
+      setViewport({ x: { start: 0.5, end: 0.6 } });
+      expect(count(container, '.recharts-bar-rectangle')).toBe(60);
+      expect(count(container, STACK_CLIP_PATH)).toBe(30);
+      expectBarsReferenceExistingClipPaths(container);
+    });
+
+    it.each([
+      { name: 'shape', barProps: { shape: { width: 4000 } } },
+      { name: 'activeBar', barProps: { activeBar: { width: 4000 } } },
+    ])('are all rendered when $name changes where a bar is drawn', ({ barProps }) => {
+      const { container } = renderStacked(barProps);
+      setViewport({ x: { start: 0.5, end: 0.6 } });
+      expect(count(container, '.recharts-bar-rectangle')).toBe(COUNT * 2);
+      expect(count(container, STACK_CLIP_PATH)).toBe(COUNT);
+      expectBarsReferenceExistingClipPaths(container);
+    });
+
+    it.each([
+      { name: 'the transform of the series', barProps: { transform: 'translate(9 0)' } },
+      { name: 'the style of the series', barProps: { style: { transform: 'translateX(9px)' } } },
+      { name: 'the style of the shape option', barProps: { shape: { style: { translate: '9px' } } } },
+      { name: 'the style of the activeBar option', barProps: { activeBar: { style: { scale: 9 } } } },
+    ])('are all rendered when $name can move them', ({ barProps }) => {
+      const { container } = renderStacked(barProps);
+      setViewport({ x: { start: 0.5, end: 0.6 } });
+      expect(count(container, '.recharts-bar-rectangle')).toBe(COUNT * 2);
+      expect(count(container, STACK_CLIP_PATH)).toBe(COUNT);
+      expectBarsReferenceExistingClipPaths(container);
+    });
+
+    it('are kept when their own Cell has a transform', () => {
+      const { container } = render(
+        <BarChart {...size} data={stackData}>
+          <XAxis dataKey="name" hide />
+          <BarStack radius={8}>
+            <Bar dataKey="uv" isAnimationActive={false}>
+              {stackData.map(entry => (
+                <Cell key={entry.name} transform={entry.name === '#0' ? 'translate(2000 0)' : undefined} />
+              ))}
+            </Bar>
+            <Bar dataKey="pv" isAnimationActive={false} />
+          </BarStack>
+          <ZoomAndPan />
+          <Probe />
+        </BarChart>,
+      );
+      setViewport({ x: { start: 0.5, end: 0.6 } });
+      // the 14 visible bars, and index 0 whose Cell moves it out of sight
+      expect(count(container, '.recharts-bar-rectangle')).toBe(29);
+      expect(count(container, STACK_CLIP_PATH)).toBe(15);
+      expectBarsReferenceExistingClipPaths(container);
+    });
+
+    it('are all rendered in the panorama of a Brush', () => {
+      const stack = (
+        <BarStack radius={8}>
+          <Bar dataKey="uv" isAnimationActive={false} />
+          <Bar dataKey="pv" isAnimationActive={false} />
+        </BarStack>
+      );
+      const { container } = render(
+        <BarChart {...size} data={stackData}>
+          <XAxis dataKey="name" hide />
+          {stack}
+          <ZoomAndPan />
+          <Probe />
+          <Brush>{stack}</Brush>
+        </BarChart>,
+      );
+      setViewport({ x: { start: 0.5, end: 0.6 } });
+      const mainClipPaths = Array.from(container.querySelectorAll(STACK_CLIP_PATH)).filter(
+        clipPath => clipPath.closest('.recharts-brush') == null,
+      );
+      const panoramaClipPaths = Array.from(container.querySelectorAll(STACK_CLIP_PATH)).filter(
+        clipPath => clipPath.closest('.recharts-brush') != null,
+      );
+      expect(mainClipPaths.length).toBe(14);
+      expect(panoramaClipPaths.length).toBe(COUNT);
+      expect(count(container, '.recharts-brush .recharts-bar-rectangle')).toBe(COUNT * 2);
+      expectBarsReferenceExistingClipPaths(container);
     });
   });
 });

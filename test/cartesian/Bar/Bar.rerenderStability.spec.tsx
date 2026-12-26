@@ -1,6 +1,8 @@
 import React, { ReactNode } from 'react';
+import { act } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Bar, BarChart, Cell, LabelList, Tooltip } from '../../../src';
+import { Bar, BarChart, Cell, LabelList, Tooltip, useZoom, ZoomAndPan } from '../../../src';
+import type { UseZoomResult } from '../../../src';
 import { PageData } from '../../_data';
 import { createSelectorTestCase } from '../../helper/createSelectorTestCase';
 import { mockGetBoundingClientRect } from '../../helper/mockGetBoundingClientRect';
@@ -124,6 +126,47 @@ describe('Bar should not re-animate when the surrounding component re-renders', 
       await animationManager.completeAnimation();
 
       expect(getBarFills(container)).toEqual(['orange', 'purple']);
+    });
+  });
+
+  describe('in a zoomed chart', () => {
+    let zoomApi: UseZoomResult;
+
+    function Probe(): null {
+      zoomApi = useZoom();
+      return null;
+    }
+
+    const renderTestCase = createSelectorTestCase(({ children }) => (
+      <BarChart width={400} height={400} data={PageData}>
+        <Bar
+          dataKey="pv"
+          label={{ dataKey: 'pv' }}
+          activeBar={{ fill: 'red' }}
+          onClick={() => {}}
+          onAnimationStart={onAnimationStart}
+          onAnimationEnd={onAnimationEnd}
+        />
+        <ZoomAndPan />
+        <Probe />
+        {children}
+      </BarChart>
+    ));
+
+    it('should not restart the animation when the surrounding component re-renders', async () => {
+      const { container, animationManager, rerenderSameComponent } = renderTestCase();
+      await animationManager.completeAnimation();
+      act(() => {
+        zoomApi.setViewport({ x: { start: 0.2, end: 0.8 } });
+      });
+      const labels = getLabels(container);
+      expect(labels.length).toBeGreaterThan(0);
+      const startsBefore = onAnimationStart.mock.calls.length;
+
+      rerenderSameComponent();
+
+      expect(getLabels(container)).toEqual(labels);
+      expect(onAnimationStart).toHaveBeenCalledTimes(startsBefore);
     });
   });
 });

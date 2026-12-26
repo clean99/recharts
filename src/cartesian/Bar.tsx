@@ -6,6 +6,7 @@ import {
   PureComponent,
   ReactElement,
   ReactNode,
+  isValidElement,
   useCallback,
   useEffect,
   useRef,
@@ -72,7 +73,7 @@ import { selectActiveTooltipDataKey, selectActiveTooltipIndex } from '../state/s
 import { SetLegendPayload } from '../state/SetLegendPayload';
 import { resolveDefaultProps } from '../util/resolveDefaultProps';
 import { RegisterGraphicalItemId } from '../context/RegisterGraphicalItemId';
-import { BarSettings } from '../state/types/BarSettings';
+import { BarOffScreenOptions, BarSettings } from '../state/types/BarSettings';
 import { SetCartesianGraphicalItem } from '../state/SetGraphicalItem';
 import {
   svgPropertiesNoEvents,
@@ -653,6 +654,48 @@ function useIsBarOffScreen({
     (({ x, y, width, height, styles }, ...shapes) =>
       isOffScreen(layout === 'vertical' ? { y, height, styles } : { x, width, styles }, ...shapes))
   );
+}
+
+/**
+ * Whether two option values are equal, so that an option object rebuilt on every render keeps the same
+ * reference. Any two functions are equal here: the off-screen check only uses that a shape or activeBar
+ * is a function, and ignores function values inside props.
+ */
+function areOptionValuesEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b) || (typeof a === 'function' && typeof b === 'function')) {
+    return true;
+  }
+  if (typeof a !== 'object' || typeof b !== 'object' || a == null || b == null) {
+    return false;
+  }
+  if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) {
+    return false;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((value, index) => areOptionValuesEqual(value, b[index]))
+    );
+  }
+  if (isValidElement(a) || isValidElement(b)) {
+    return isValidElement(a) && isValidElement(b) && a.type === b.type && areOptionValuesEqual(a.props, b.props);
+  }
+  const entries = Object.entries(a);
+  const other = new Map(Object.entries(b));
+  return (
+    entries.length === other.size &&
+    entries.every(([key, value]) => other.has(key) && areOptionValuesEqual(value, other.get(key)))
+  );
+}
+
+function useStableOffScreenOptions(options: BarOffScreenOptions | undefined): BarOffScreenOptions | undefined {
+  const ref = useRef(options);
+  if (!areOptionValuesEqual(ref.current, options)) {
+    ref.current = options;
+  }
+  return ref.current;
 }
 
 type BarBackgroundProps = {
@@ -1614,6 +1657,25 @@ function BarFn(propsWithFillObject: Props) {
   // stackId may arrive from props or from BarStack context
   const stackId = useStackId(props.stackId);
   const isPanorama = useIsPanorama();
+  const cells = useCells(props.children);
+  const customShape = props.shape === defaultBarShape ? undefined : props.shape;
+  const { activeBar, transform, style } = props;
+  /*
+   * BarStack tests the same options as Bar to decide whether a clip path is still needed, so it has to
+   * know about the options that can draw outside of the bar rectangle. Equal options keep the same
+   * reference so that an inline object or function does not restart the bar animation on re-renders.
+   */
+  const offScreenOptions = useStableOffScreenOptions(
+    customShape != null || activeBar !== false || transform != null || style != null || cells.length > 0
+      ? {
+          ...(customShape == null ? {} : { shape: customShape }),
+          ...(activeBar === false ? {} : { activeBar }),
+          ...(transform == null ? {} : { transform }),
+          ...(style == null ? {} : { style }),
+          ...(cells.length === 0 ? {} : { cellProps: cells.map(cell => cell.props) }),
+        }
+      : undefined,
+  );
 
   const themeFill = outsideProps.fill ?? graphicalItemStyle?.fill;
   const themeStroke = outsideProps.stroke ?? graphicalItemStyle?.stroke;
@@ -1665,8 +1727,9 @@ function BarFn(propsWithFillObject: Props) {
             minPointSize={props.minPointSize}
             maxBarSize={props.maxBarSize}
             isPanorama={isPanorama}
-            hasCustomShape={props.shape != null && props.shape !== defaultBarShape}
+            hasCustomShape={customShape != null}
             strokeWidth={themedProps.strokeWidth ?? props.strokeWidth}
+            offScreen={offScreenOptions}
           />
           <ZIndexLayer zIndex={props.zIndex}>
             <DataLabelThemeContextProvider value={resolveLabelTheme}>

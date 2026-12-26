@@ -4,7 +4,14 @@ import { getNormalizedStackId, NormalizedStackId, StackId } from '../util/ChartU
 import { useUniqueId } from '../util/useUniqueId';
 import { resolveDefaultProps } from '../util/resolveDefaultProps';
 import { useAppSelector } from '../state/hooks';
-import { inflateRectangle, selectMaxStrokeWidthOfStack, selectStackRects } from '../state/selectors/barStackSelectors';
+import {
+  inflateRectangle,
+  selectAllBarsInStack,
+  selectMaxStrokeWidthOfStack,
+  selectStackClipPathRects,
+  selectStackRects,
+} from '../state/selectors/barStackSelectors';
+import { useIsOffScreen } from '../animation/zoomAnimationRegistry';
 import { useIsPanorama } from '../context/PanoramaContext';
 import { Layer, Props as LayerProps } from '../container/Layer';
 import { Rectangle, RectRadius } from '../shape/Rectangle';
@@ -114,7 +121,20 @@ export const inflateRadius = (radius: RectRadius, inflation: number): RectRadius
  */
 const BarStackClipPath = ({ stackId, radius }: { stackId: NormalizedStackId; radius: RectRadius }) => {
   const isPanorama = useIsPanorama();
-  const positions = useAppSelector(state => selectStackRects(state, stackId, isPanorama));
+  const bars = useAppSelector(state => selectAllBarsInStack(state, stackId, isPanorama)) ?? [];
+  const xAxisId = bars[0]?.xAxisId ?? 0;
+  const yAxisId = bars[0]?.yAxisId ?? 0;
+  const isOffScreen = useIsOffScreen(xAxisId, yAxisId);
+  /*
+   * All bars of a stack share their axes. If they do not, keep every clip path: the off-screen check
+   * can only test one pair of axes.
+   */
+  const sharesAxes = bars.every(bar => bar.xAxisId === xAxisId && bar.yAxisId === yAxisId);
+  const positions = useAppSelector(state =>
+    isOffScreen != null && sharesAxes
+      ? selectStackClipPathRects(state, stackId, isPanorama, isOffScreen)
+      : selectStackRects(state, stackId, isPanorama),
+  );
   const maxStrokeWidth = useAppSelector(state => selectMaxStrokeWidthOfStack(state, stackId, isPanorama));
   if (positions == null || positions.length === 0) {
     return null;

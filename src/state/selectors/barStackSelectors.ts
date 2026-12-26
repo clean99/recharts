@@ -2,6 +2,8 @@ import { createSelector } from 'reselect';
 import type { RechartsRootState } from '../store';
 import type { NormalizedStackId } from '../../util/ChartUtils';
 import type { BarSettings } from '../types/BarSettings';
+import type { IsOffScreen, OffScreenBox } from '../../animation/zoomAnimationRegistry';
+import { selectChartLayout } from '../../context/chartLayoutContext';
 import { selectUnfilteredCartesianItems } from './axisSelectors';
 import type { CartesianGraphicalItemSettings } from '../graphicalItemsSlice';
 import { selectBarRectangles } from './barSelectors';
@@ -10,6 +12,13 @@ const pickStackId = (state: RechartsRootState, stackId: NormalizedStackId): Norm
 
 const pickIsPanorama = (state: RechartsRootState, stackId: NormalizedStackId, isPanorama: boolean): boolean =>
   isPanorama;
+
+const pickIsOffScreen = (
+  _state: RechartsRootState,
+  _stackId: NormalizedStackId,
+  _isPanorama: boolean,
+  isOffScreen: IsOffScreen,
+): IsOffScreen => isOffScreen;
 
 export const selectAllBarsInStack: (
   state: RechartsRootState,
@@ -91,6 +100,71 @@ export const selectStackRects: (
 ) => ReadonlyArray<BarStackItem | undefined> = createSelector(
   [state => state, pickStackId, pickIsPanorama],
   combineStackRects,
+);
+
+/**
+ * The stack rectangles that still need a clip path while the chart is zoomed. A rectangle is kept when at
+ * least one bar in the stack draws at that data index, tested with the same box, styles and shapes that Bar
+ * passes to the off-screen check. `isOffScreen` is the function of the chart's zoom.
+ */
+const combineStackClipPathRects = (
+  state: RechartsRootState,
+  stackId: NormalizedStackId,
+  isPanorama: boolean,
+  isOffScreen: IsOffScreen,
+): ReadonlyArray<BarStackItem | undefined> => {
+  const stackRects = selectStackRects(state, stackId, isPanorama);
+  if (stackRects.length === 0) {
+    return stackRects;
+  }
+  const layout = selectChartLayout(state);
+  const kept: boolean[] = [];
+  selectAllBarsInStack(state, stackId, isPanorama).forEach(bar => {
+    const rectangles = selectBarRectangles(state, bar.id, isPanorama, undefined);
+    if (rectangles == null) {
+      return;
+    }
+    const barStyles = {
+      transform: bar.offScreen?.transform,
+      style: bar.offScreen?.style,
+      strokeWidth: bar.strokeWidth,
+    };
+    rectangles.forEach(rect => {
+      const index = rect.originalDataIndex;
+      if (kept[index]) {
+        return;
+      }
+      const cellProps = bar.offScreen?.cellProps?.[index];
+      const entry = cellProps == null ? rect : { ...rect, ...cellProps };
+      const styles = [barStyles, entry];
+      const box: OffScreenBox =
+        layout === 'vertical'
+          ? {
+              y: typeof cellProps?.y === 'number' ? cellProps.y : rect.y,
+              height: typeof cellProps?.height === 'number' ? cellProps.height : rect.height,
+              styles,
+            }
+          : {
+              x: typeof cellProps?.x === 'number' ? cellProps.x : rect.x,
+              width: typeof cellProps?.width === 'number' ? cellProps.width : rect.width,
+              styles,
+            };
+      if (!isOffScreen(box, bar.offScreen?.shape, bar.offScreen?.activeBar)) {
+        kept[index] = true;
+      }
+    });
+  });
+  return stackRects.map((rect, index) => (kept[index] ? rect : undefined));
+};
+
+export const selectStackClipPathRects: (
+  state: RechartsRootState,
+  stackId: NormalizedStackId,
+  isPanorama: boolean,
+  isOffScreen: IsOffScreen,
+) => ReadonlyArray<BarStackItem | undefined> = createSelector(
+  [state => state, pickStackId, pickIsPanorama, pickIsOffScreen],
+  combineStackClipPathRects,
 );
 
 /** Complete non-negative number with an optional px suffix. Other units are rejected. */

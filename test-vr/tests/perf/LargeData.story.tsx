@@ -4,6 +4,7 @@ import {
   AreaChart,
   Bar,
   BarChart,
+  BarStack,
   Brush,
   ErrorBar,
   Line,
@@ -39,6 +40,16 @@ const makeData = (points: number) =>
   }));
 
 const useData = (points: number) => React.useMemo(() => makeData(points), [points]);
+
+/** Two stacked series of the same wave shape. */
+const makeStackData = (points: number) =>
+  Array.from({ length: points }, (_, i) => ({
+    name: `#${i}`,
+    first: 30 + 20 * Math.sin(i / 7) + ((i * 7919) % 13),
+    second: 20 + 15 * Math.cos(i / 5) + ((i * 104729) % 11),
+  }));
+
+const useStackData = (points: number) => React.useMemo(() => makeStackData(points), [points]);
 
 const size = { width: 800, height: 400 };
 
@@ -78,6 +89,19 @@ const BarSeries = ({ points = DEFAULT_POINTS, children }: SeriesProps) => (
     <YAxis />
     <Tooltip />
     <Bar dataKey="value" isAnimationActive={false} />
+    {children}
+  </BarChart>
+);
+
+const BarStackSeries = ({ points = DEFAULT_POINTS, children }: SeriesProps) => (
+  <BarChart {...size} data={useStackData(points)}>
+    <XAxis dataKey="name" />
+    <YAxis />
+    <Tooltip />
+    <BarStack radius={8}>
+      <Bar dataKey="first" isAnimationActive={false} />
+      <Bar dataKey="second" isAnimationActive={false} />
+    </BarStack>
     {children}
   </BarChart>
 );
@@ -138,6 +162,12 @@ export const LargeBarWithZoom = ({ points }: LargeDataProps) => (
   <BarSeries points={points}>
     <ZoomAndPan />
   </BarSeries>
+);
+
+export const LargeBarStackWithZoom = ({ points }: LargeDataProps) => (
+  <BarStackSeries points={points}>
+    <ZoomAndPan />
+  </BarStackSeries>
 );
 
 export const LargeScatterWithZoom = ({ points }: LargeDataProps) => (
