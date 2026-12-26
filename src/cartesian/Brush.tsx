@@ -26,7 +26,7 @@ import { setValueAxisFit } from '../state/zoomSlice';
 import { useRegisterZoomAnimation } from '../animation/zoomAnimationRegistry';
 import { zoomAwareAnimation } from '../animation/zoomAwareAnimation';
 import { selectIsZoomSupported } from '../state/selectors/zoomSelectors';
-import { valueAxisFit } from '../state/selectors/visibleDataSelectors';
+import { selectBrushStepValues, valueAxisFit } from '../state/selectors/visibleDataSelectors';
 import { BrushSettings, setBrushSettings } from '../state/brushSlice';
 import { useUniqueId } from '../util/useUniqueId';
 import { PanoramaContextProvider } from '../context/PanoramaContext';
@@ -91,8 +91,8 @@ export interface BrushProps<DataPointType, DataValueType> extends DataConsumer<D
   className?: string;
   /**
    * Custom accessible label applied to the brush's traveller handles. If
-   * not provided, one is generated automatically from the data at the
-   * current start and end index.
+   * not provided, one is generated automatically from the data, or the
+   * axis value, at the current start and end index.
    */
   ariaLabel?: string;
 
@@ -115,8 +115,8 @@ export interface BrushProps<DataPointType, DataValueType> extends DataConsumer<D
    */
   traveller?: BrushTravellerType;
   /**
-   * How far an arrow key moves a traveller: to the next data index that is a multiple of `gap`, or to
-   * the last one. Dragging is always smooth.
+   * How far an arrow key moves a traveller: to the next data index or axis step that is a multiple
+   * of `gap`, or to the last one. Dragging is always smooth.
    *
    * @defaultValue 1
    */
@@ -133,9 +133,9 @@ export interface BrushProps<DataPointType, DataValueType> extends DataConsumer<D
    * The default start index of brush.
    * If the option is not set, the start index will be 0.
    *
-   * The zoom viewport starts from this data point, and moves to it when the prop changes to an index
-   * the Brush does not already show. If the option is not set, the Brush keeps its first index when
-   * data is added or removed.
+   * The zoom viewport starts from this data point (or axis step when the chart has no chart-level
+   * `data`), and moves to it when the prop changes to an index the Brush does not already show. If the
+   * option is not set, the Brush keeps its first index when data is added or removed.
    */
   startIndex?: number;
   /**
@@ -144,12 +144,13 @@ export interface BrushProps<DataPointType, DataValueType> extends DataConsumer<D
    * When data is added or removed, an end on the last data point stays on the last data point,
    * and any other end keeps its index.
    *
-   * The zoom viewport ends at this data point, and moves to it when the prop changes to an index the
-   * Brush does not already show.
+   * The zoom viewport ends at this data point (or axis step when the chart has no chart-level
+   * `data`), and moves to it when the prop changes to an index the Brush does not already show.
    */
   endIndex?: number;
   /**
-   * The formatter function of ticks.
+   * The formatter function of the edge labels. It receives the data value, or the axis value when
+   * the chart has no chart-level `data`.
    */
   tickFormatter?: BrushTickFormatter;
   /**
@@ -173,9 +174,10 @@ export interface BrushProps<DataPointType, DataValueType> extends DataConsumer<D
   children?: ReactNode;
   /**
    * The handler of changing the active scope of brush. It receives the first and the last visible
-   * data index whenever they change, whatever changed them: the Brush itself, a zoom gesture, `useZoom`,
-   * a chart with the same `syncId`, or new data. It is not called for the initial indexes, nor for indexes that
-   * `startIndex` and `endIndex` ask for.
+   * data index (or axis step when the chart has no chart-level `data`) whenever they change, whatever
+   * changed them: the Brush itself, a zoom gesture, `useZoom`, a chart with the same `syncId`, or new
+   * data. It is not called for the initial indexes, nor for indexes that `startIndex` and `endIndex`
+   * ask for.
    *
    * A bar counts as visible when part of it is. A viewport between two data points reports the one
    * nearest to its middle.
@@ -183,7 +185,8 @@ export interface BrushProps<DataPointType, DataValueType> extends DataConsumer<D
   onChange?: OnBrushUpdate;
   /**
    * The handler called when the user finishes dragging a traveller or the
-   * brush slide, receiving the first and the last visible data index.
+   * brush slide, receiving the first and the last visible data index, or axis
+   * step when the chart has no chart-level `data`.
    */
   onDragEnd?: OnBrushUpdate;
   /**
@@ -235,6 +238,10 @@ type BrushLayoutProps = BrushInternalProps & {
   y: number;
   width: number;
   data: ChartData;
+  /**
+   * The axis value of each step when the chart has no chart-level data, for labels and ARIA.
+   */
+  stepValues: ReadonlyArray<unknown> | undefined;
   startIndex: number;
   endIndex: number;
 };
@@ -276,7 +283,16 @@ function getNameFromUnknown(value: unknown): string | undefined {
   return undefined;
 }
 
-function getAriaLabelText(data: ReadonlyArray<unknown>, index: number, dataKey: Props['dataKey']): string | undefined {
+function getAriaLabelText(
+  data: ReadonlyArray<unknown>,
+  index: number,
+  dataKey: Props['dataKey'],
+  stepValues: ReadonlyArray<unknown> | undefined,
+): string | undefined {
+  if (stepValues != null) {
+    const value = stepValues[index];
+    return isNotNil(value) ? String(value) : undefined;
+  }
   const name = getNameFromUnknown(data[index]);
   if (name != null) {
     return name;
@@ -293,9 +309,10 @@ function getAriaLabel(
   startIndex: number,
   endIndex: number,
   dataKey: Props['dataKey'],
+  stepValues: ReadonlyArray<unknown> | undefined,
 ): string | undefined {
-  const start = getAriaLabelText(data, startIndex, dataKey);
-  const end = getAriaLabelText(data, endIndex, dataKey);
+  const start = getAriaLabelText(data, startIndex, dataKey, stepValues);
+  const end = getAriaLabelText(data, endIndex, dataKey, stepValues);
   if (start == null || end == null) {
     return undefined;
   }
@@ -338,6 +355,7 @@ function TravellerLayer({
     traveller,
     ariaLabel,
     data,
+    stepValues,
     startIndex,
     endIndex,
     dataKey,
@@ -363,7 +381,7 @@ function TravellerLayer({
     customTravellerProps.stroke = travellerStyleProps.stroke;
   }
 
-  const ariaLabelBrush = ariaLabel || getAriaLabel(data, startIndex, endIndex, dataKey);
+  const ariaLabelBrush = ariaLabel || getAriaLabel(data, startIndex, endIndex, dataKey, stepValues);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<SVGGElement>) => {
@@ -383,9 +401,9 @@ function TravellerLayer({
       role="slider"
       aria-label={ariaLabelBrush}
       aria-valuemin={0}
-      aria-valuemax={data.length - 1}
+      aria-valuemax={stepValues != null ? stepValues.length - 1 : data.length - 1}
       aria-valuenow={valueIndex}
-      aria-valuetext={getAriaLabelText(data, valueIndex, dataKey)}
+      aria-valuetext={getAriaLabelText(data, valueIndex, dataKey, stepValues)}
       className="recharts-brush-traveller"
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
@@ -410,6 +428,7 @@ type TextOfTickProps = {
   data: ChartData;
   dataKey: Props['dataKey'];
   tickFormatter: BrushTickFormatter | undefined;
+  stepValues: ReadonlyArray<unknown> | undefined;
 };
 
 /*
@@ -417,7 +436,15 @@ type TextOfTickProps = {
  * React wants a full React.JSX.Element but that is not compatible with Text component.
  */
 function getTextOfTick(props: TextOfTickProps): number | string {
-  const { index, data, tickFormatter, dataKey } = props;
+  const { index, data, tickFormatter, dataKey, stepValues } = props;
+  if (stepValues != null) {
+    const value = stepValues[index];
+    const text = isNotNil(value) ? value : index;
+    if (typeof tickFormatter === 'function') {
+      return tickFormatter(text, index);
+    }
+    return typeof text === 'number' || typeof text === 'string' ? text : String(text);
+  }
   const text: string | number = getValueByDataKey(data[index], dataKey, index);
 
   return typeof tickFormatter === 'function' ? tickFormatter(text, index) : text;
@@ -451,6 +478,7 @@ function BrushText({
   tickFormatter,
   dataKey,
   data,
+  stepValues,
   startX,
   endX,
 }: {
@@ -463,6 +491,7 @@ function BrushText({
   tickFormatter: BrushTickFormatter | undefined;
   dataKey: Props['dataKey'];
   data: ChartData;
+  stepValues: ReadonlyArray<unknown> | undefined;
   startX: number;
   endX: number;
 }) {
@@ -475,10 +504,10 @@ function BrushText({
   return (
     <Layer className="recharts-brush-texts">
       <Text textAnchor="end" verticalAnchor="middle" x={startX - offset} y={y + height / 2} {...attrs}>
-        {getTextOfTick({ index: startIndex, tickFormatter, dataKey, data })}
+        {getTextOfTick({ index: startIndex, tickFormatter, dataKey, data, stepValues })}
       </Text>
       <Text textAnchor="start" verticalAnchor="middle" x={endX + travellerWidth + offset} y={y + height / 2} {...attrs}>
-        {getTextOfTick({ index: endIndex, tickFormatter, dataKey, data })}
+        {getTextOfTick({ index: endIndex, tickFormatter, dataKey, data, stepValues })}
       </Text>
     </Layer>
   );
@@ -570,6 +599,7 @@ function BrushInternal(props: BrushInternalProps) {
     onDragEnd,
   } = props;
   const data = useChartData();
+  const stepValues = useAppSelector(selectBrushStepValues);
   const { x, y, width } = useAppSelector(selectBrushDimensions) ?? noDimensions;
   const calculatedY = y + (dy ?? 0);
   const [isTextActive, setIsTextActive] = useState(false);
@@ -600,22 +630,15 @@ function BrushInternal(props: BrushInternalProps) {
       y: calculatedY,
       width,
       data: data ?? noData,
+      stepValues,
       startIndex: leftIndex,
       endIndex: rightIndex,
     }),
-    [props, x, calculatedY, width, data, leftIndex, rightIndex],
+    [props, x, calculatedY, width, data, stepValues, leftIndex, rightIndex],
   );
 
-  if (
-    data == null ||
-    data.length === 0 ||
-    !isNumber(x) ||
-    !isNumber(y) ||
-    !isNumber(width) ||
-    !isNumber(height) ||
-    width <= 0 ||
-    height <= 0
-  ) {
+  const hasData = (data != null && data.length > 0) || (stepValues != null && stepValues.length > 0);
+  if (!hasData || !isNumber(x) || !isNumber(y) || !isNumber(width) || !isNumber(height) || width <= 0 || height <= 0) {
     return null;
   }
 
@@ -678,7 +701,8 @@ function BrushInternal(props: BrushInternalProps) {
           stroke={stroke}
           tickFormatter={tickFormatter}
           dataKey={dataKey}
-          data={data}
+          data={data ?? noData}
+          stepValues={stepValues}
           startX={startX}
           endX={endX}
         />
@@ -732,6 +756,11 @@ export const defaultBrushProps = {
  * Dragging the window pans, and dragging its travellers zooms, smoothly between data points. `startIndex`
  * and `endIndex` move the viewport to whole data points, and `onChange` and `onDragEnd` report the first
  * and the last visible data index. Read the exact viewport with `useZoom`.
+ *
+ * When the chart has no chart-level `data`, the steps come from the categorical axis: its categories
+ * for a category axis, or the sorted unique values of the graphical items' data for a number axis.
+ * Edge labels and ARIA values then show the axis value, and `startIndex`, `endIndex`, `onChange` and
+ * `onDragEnd` use those step indexes.
  *
  * The value axis fits the visible data. Add `ZoomAndPan` to the chart to keep the domain of all the data
  * instead; the Brush then zooms in up to its `maxZoom`.

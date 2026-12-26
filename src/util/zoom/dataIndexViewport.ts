@@ -10,7 +10,8 @@ import { FULL_VIEWPORT, isFullViewport } from './viewport';
 /** Absorbs rounding errors, so that a viewport edge on a data point counts as exactly there. */
 const TOLERANCE = 1e-9;
 
-function dataLength(placement: DataPlacement): number {
+/** How many data points or axis steps the placement has. */
+export function dataLength(placement: DataPlacement): number {
   if (placement.kind === 'points') {
     return placement.positions.length;
   }

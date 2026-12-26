@@ -391,6 +391,12 @@ export function ZoomAndPanGuide() {
         <code>useZoom()</code>.
       </p>
       <p>
+        When the chart has no <code>data</code> prop, the steps come from the categorical axis: its categories for a
+        category axis, or the sorted unique values of the graphical items&apos; data for a number axis.{' '}
+        <code>startIndex</code>, <code>endIndex</code>, <code>onChange</code> and <code>onDragEnd</code> then use those
+        step indexes, and the edge labels and ARIA values show the axis value.
+      </p>
+      <p>
         Two things depend on <code>ZoomAndPan</code>. With it, the value axis keeps the domain of all the data, and the
         Brush zooms in up to its <code>maxZoom</code>. With only a Brush, the value axis fits the visible data, and the
         Brush zooms in up to one data point.

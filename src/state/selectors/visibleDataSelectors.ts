@@ -5,13 +5,17 @@ import type { ValueAxisFit, ZoomControl } from '../zoomSlice';
 import { selectChartLayout } from '../../context/chartLayoutContext';
 import {
   AllAxisSettings,
+  makeNumber,
+  selectAllAppliedValues,
   selectAxisDomain,
   selectAxisRangeWithReverse,
   selectAxisScale,
   selectBaseAxis,
   selectCategoricalViewport,
+  selectDuplicateDomain,
 } from './axisSelectors';
 import { selectChartDataArray } from './dataSelectors';
+import type { AppliedChartData } from '../chartDataSlice';
 import { getValueByDataKey } from '../../util/ChartUtils';
 import type { CategoricalDomain, NumberDomain } from '../../util/types';
 import { isNumber } from '../../util/DataUtils';
@@ -21,6 +25,7 @@ import {
   DataIndexRange,
   dataIndexesInViewport,
   DataPlacement,
+  dataLength,
   isDataIndexInViewport,
   narrowestDataWidth,
 } from '../../util/zoom/dataIndexViewport';
@@ -92,6 +97,130 @@ const selectIsCategoricalZoomAxisFlipped = (state: RechartsRootState): boolean =
 export const selectIsBrushFlipped = (state: RechartsRootState): boolean =>
   selectChartLayout(state) === 'horizontal' && selectIsCategoricalZoomAxisFlipped(state);
 
+type OwnDataBrushSteps = {
+  readonly values: ReadonlyArray<unknown>;
+  readonly placement: DataPlacement;
+};
+
+const selectAxisAppliedValues = (state: RechartsRootState): AppliedChartData | undefined => {
+  const axis = selectCategoricalZoomAxis(state);
+  return axis == null ? undefined : selectAllAppliedValues(state, axis.axisType, axis.axisId, false);
+};
+
+const selectAxisDuplicateDomain = (state: RechartsRootState): ReadonlyArray<unknown> | undefined => {
+  const axis = selectCategoricalZoomAxis(state);
+  return axis == null ? undefined : selectDuplicateDomain(state, axis.axisType, axis.axisId, false);
+};
+
+/**
+ * The steps of a number axis: the sorted unique values of the graphical items' data, each at its
+ * place along the axis. Values that have no place on the scale are left out.
+ */
+function numberAxisSteps(
+  appliedValues: AppliedChartData | undefined,
+  scale: RechartsScale,
+  isFlipped: boolean,
+): { values: ReadonlyArray<unknown>; positions: ReadonlyArray<number> } | undefined {
+  const [rangeStart = 0, rangeEnd = 0] = scale.range();
+  const span = rangeEnd - rangeStart;
+  if (appliedValues == null || span === 0) {
+    return undefined;
+  }
+  const unique = new Map<number, { value: unknown; position: number }>();
+  appliedValues.forEach(({ value }) => {
+    const numeric = makeNumber(value);
+    if (numeric == null || unique.has(numeric)) {
+      return;
+    }
+    const pixel = scale.map(value);
+    if (!isNumber(pixel)) {
+      return;
+    }
+    const position = (pixel - rangeStart) / span;
+    unique.set(numeric, { value, position: isFlipped ? 1 - position : position });
+  });
+  const steps = Array.from(unique.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([, step]) => step);
+  return {
+    values: steps.map(step => step.value),
+    positions: steps.map(step => step.position),
+  };
+}
+
+/**
+ * The steps of a category axis: its categories, or serial numbers when the axis has no dataKey.
+ * Duplicated categories that the axis draws as separate ticks are kept.
+ */
+function categoryAxisSteps(
+  axisDomain: ReadonlyArray<unknown> | undefined,
+  duplicateDomain: ReadonlyArray<unknown> | undefined,
+  scale: RechartsScale,
+): OwnDataBrushSteps | undefined {
+  const values = duplicateDomain ?? axisDomain;
+  if (values == null || values.length === 0) {
+    return undefined;
+  }
+  if ((scale.bandwidth?.() ?? 0) > 0) {
+    return { values, placement: { kind: 'bands', count: values.length } };
+  }
+  const last = values.length - 1;
+  return {
+    values,
+    placement: {
+      kind: 'points',
+      positions: values.map((_, index) => (last > 0 ? index / last : 0.5)),
+    },
+  };
+}
+
+/**
+ * The steps of the Brush when the chart has no chart-level data: the categories of the categorical
+ * axis, or the sorted unique values of the graphical items' data on a number axis. Undefined when
+ * the chart has chart-level data (the Brush then uses its rows) or the axis has no steps.
+ */
+const selectOwnDataBrushSteps: (state: RechartsRootState) => OwnDataBrushSteps | undefined = createSelector(
+  [
+    selectChartDataArray,
+    selectCategoricalZoomAxisSettings,
+    selectCategoricalZoomAxisDomain,
+    selectCategoricalZoomAxisScale,
+    selectIsCategoricalZoomAxisFlipped,
+    selectAxisAppliedValues,
+    selectAxisDuplicateDomain,
+  ],
+  (
+    chartData,
+    axisSettings,
+    axisDomain,
+    scale,
+    isFlipped,
+    appliedValues,
+    duplicateDomain,
+  ): OwnDataBrushSteps | undefined => {
+    if (chartData.length > 0 || axisSettings == null || scale == null) {
+      return undefined;
+    }
+    if (axisSettings.type === 'number') {
+      const steps = numberAxisSteps(appliedValues, scale, isFlipped);
+      if (steps == null) {
+        return undefined;
+      }
+      return { values: steps.values, placement: { kind: 'points', positions: steps.positions } };
+    }
+    return categoryAxisSteps(axisDomain, duplicateDomain, scale);
+  },
+);
+
+/**
+ * The axis value of each Brush step when the chart has no chart-level data, for labels and ARIA.
+ * Undefined when the chart has chart-level data or the axis has no steps.
+ */
+export const selectBrushStepValues: (state: RechartsRootState) => ReadonlyArray<unknown> | undefined = createSelector(
+  [selectOwnDataBrushSteps],
+  steps => steps?.values,
+);
+
 /** Positions are fractions of the axis; this is far below a pixel and far above rounding errors. */
 const POSITION_TOLERANCE = 1e-9;
 
@@ -161,8 +290,12 @@ export const selectDataPlacement: (state: RechartsRootState) => DataPlacement | 
     selectCategoricalZoomAxisScale,
     selectIsCategoricalZoomAxisFlipped,
     selectSharedCategories,
+    selectOwnDataBrushSteps,
   ],
-  (data, axis, scale, isFlipped, sharedCategories): DataPlacement | undefined => {
+  (data, axis, scale, isFlipped, sharedCategories, ownDataSteps): DataPlacement | undefined => {
+    if (data.length === 0) {
+      return ownDataSteps?.placement;
+    }
     if (axis == null || scale == null) {
       return undefined;
     }
@@ -211,8 +344,13 @@ export const selectNarrowestBrushWidth = (state: RechartsRootState): number => {
 };
 
 const selectFullDataIndexes: (state: RechartsRootState) => DataIndexRange = createSelector(
-  [selectChartDataArray],
-  (data): DataIndexRange => ({ startIndex: 0, endIndex: Math.max(data.length - 1, 0) }),
+  [selectChartDataArray, selectDataPlacement],
+  (data, placement): DataIndexRange => {
+    if (data.length > 0) {
+      return { startIndex: 0, endIndex: Math.max(data.length - 1, 0) };
+    }
+    return { startIndex: 0, endIndex: placement == null ? 0 : Math.max(dataLength(placement) - 1, 0) };
+  },
 );
 
 const selectZoomedDataIndexes: (state: RechartsRootState) => DataIndexRange = createSelector(

@@ -1529,3 +1529,271 @@ describe('Brush without ZoomAndPan', () => {
     expect(yAxisDomain()).toEqual([0, 130]);
   });
 });
+
+describe('Brush when only the graphical items have data', () => {
+  const categoriesA = [
+    { name: 'a', uv: 1 },
+    { name: 'b', uv: 2 },
+    { name: 'c', uv: 3 },
+  ];
+  const categoriesB = [
+    { name: 'b', uv: 4 },
+    { name: 'c', uv: 5 },
+    { name: 'd', uv: 6 },
+  ];
+  const pointsA = [
+    { x: 0, uv: 1 },
+    { x: 1, uv: 2 },
+    { x: 2, uv: 3 },
+  ];
+  const pointsB = [
+    { x: 0, uv: 4 },
+    { x: 1, uv: 5 },
+    { x: 3, uv: 6 },
+  ];
+
+  function CategoryOwnDataChart({
+    brush = <Brush travellerWidth={TRAVELLER_WIDTH} />,
+    zoom = <ZoomAndPan />,
+    allowDuplicatedCategory = false,
+  }: {
+    brush?: ReactNode;
+    zoom?: ReactNode;
+    allowDuplicatedCategory?: boolean;
+  }) {
+    return (
+      <LineChart width={400} height={300}>
+        <XAxis dataKey="name" allowDuplicatedCategory={allowDuplicatedCategory} />
+        <YAxis hide />
+        <Line data={categoriesA} dataKey="uv" isAnimationActive={false} />
+        <Line data={categoriesB} dataKey="uv" isAnimationActive={false} />
+        {zoom}
+        {brush}
+        <Probe />
+      </LineChart>
+    );
+  }
+
+  function NumberOwnDataChart({
+    brush = <Brush travellerWidth={TRAVELLER_WIDTH} />,
+    zoom = <ZoomAndPan />,
+    reversed,
+  }: {
+    brush?: ReactNode;
+    zoom?: ReactNode;
+    reversed?: boolean;
+  }) {
+    return (
+      <LineChart width={400} height={300}>
+        <XAxis dataKey="x" type="number" reversed={reversed} />
+        <YAxis hide />
+        <Line data={pointsA} dataKey="uv" isAnimationActive={false} />
+        <Line data={pointsB} dataKey="uv" isAnimationActive={false} />
+        {zoom}
+        {brush}
+        <Probe />
+      </LineChart>
+    );
+  }
+
+  it('renders for a category axis, naming its categories in ARIA and the edge labels', () => {
+    const { container } = render(<CategoryOwnDataChart />);
+
+    expect(container.querySelectorAll('.recharts-brush')).toHaveLength(1);
+    expect(container.querySelectorAll('.recharts-brush-slide')).toHaveLength(1);
+    expect(travellerXs(container)).toEqual([RAIL_START, RAIL_START + RAIL_LENGTH]);
+    const [start, end] = travellers(container);
+    expect(start.getAttribute('aria-valuemax')).toBe('3');
+    expect(start.getAttribute('aria-valuenow')).toBe('0');
+    expect(start.getAttribute('aria-valuetext')).toBe('a');
+    expect(end.getAttribute('aria-valuenow')).toBe('3');
+    expect(end.getAttribute('aria-valuetext')).toBe('d');
+    expect(start.getAttribute('aria-label')).toBe('Min value: a, Max value: d');
+
+    fireEvent.focus(start);
+    const labels = Array.from(container.querySelectorAll('.recharts-brush-texts text'));
+    expect(labels.map(label => label.textContent)).toEqual(['a', 'd']);
+  });
+
+  it('moves a traveller along the categories with the arrow keys and reports the visible indexes', () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <CategoryOwnDataChart brush={<Brush travellerWidth={TRAVELLER_WIDTH} onChange={onChange} />} />,
+    );
+    const [start, end] = travellers(container);
+    fireEvent.focus(start);
+
+    fireEvent.keyDown(start, { key: 'ArrowRight' });
+    expect(zoomApi.viewport.x.start).toBeCloseTo(1 / 3);
+    expect(start.getAttribute('aria-valuenow')).toBe('1');
+    expect(start.getAttribute('aria-valuetext')).toBe('b');
+    expect(onChange).toHaveBeenLastCalledWith({ startIndex: 1, endIndex: 3 });
+
+    fireEvent.keyDown(end, { key: 'ArrowLeft' });
+    expect(zoomApi.viewport.x.end).toBeCloseTo(2 / 3);
+    expect(end.getAttribute('aria-valuenow')).toBe('2');
+    expect(end.getAttribute('aria-valuetext')).toBe('c');
+    expect(onChange).toHaveBeenLastCalledWith({ startIndex: 1, endIndex: 2 });
+
+    const labels = Array.from(container.querySelectorAll('.recharts-brush-texts text'));
+    expect(labels.map(label => label.textContent)).toEqual(['b', 'c']);
+  });
+
+  it('keeps the categories that repeat across items, the way the axis draws them', () => {
+    const { container } = render(<CategoryOwnDataChart allowDuplicatedCategory />);
+    const [start, end] = travellers(container);
+    expect(start.getAttribute('aria-valuemax')).toBe('5');
+    expect(start.getAttribute('aria-valuetext')).toBe('a');
+    expect(end.getAttribute('aria-valuetext')).toBe('d');
+
+    fireEvent.keyDown(start, { key: 'ArrowRight' });
+    expect(zoomApi.viewport.x.start).toBeCloseTo(0.2);
+    expect(start.getAttribute('aria-valuetext')).toBe('b');
+  });
+
+  it('maps startIndex and endIndex to the categories', () => {
+    const { container } = render(
+      <CategoryOwnDataChart brush={<Brush startIndex={1} endIndex={2} travellerWidth={TRAVELLER_WIDTH} />} />,
+    );
+
+    expect(zoomApi.viewport.x.start).toBeCloseTo(1 / 3);
+    expect(zoomApi.viewport.x.end).toBeCloseTo(2 / 3);
+    expect(travellers(container).map(traveller => traveller.getAttribute('aria-valuetext'))).toEqual(['b', 'c']);
+  });
+
+  it('follows the viewport of a category axis without ZoomAndPan', () => {
+    const { container } = render(<CategoryOwnDataChart zoom={null} />);
+    setViewport({ start: 0.25, end: 0.75 });
+
+    expect(visibleDataIndexes()).toEqual({ startIndex: 1, endIndex: 2 });
+    expect(travellers(container).map(traveller => traveller.getAttribute('aria-valuetext'))).toEqual(['b', 'c']);
+  });
+
+  it('renders for a number axis, naming the sorted unique values of every item', () => {
+    const { container } = render(<NumberOwnDataChart />);
+
+    expect(container.querySelectorAll('.recharts-brush')).toHaveLength(1);
+    expect(travellerXs(container)).toEqual([RAIL_START, RAIL_START + RAIL_LENGTH]);
+    const [start, end] = travellers(container);
+    expect(start.getAttribute('aria-valuemax')).toBe('3');
+    expect(start.getAttribute('aria-valuetext')).toBe('0');
+    expect(end.getAttribute('aria-valuetext')).toBe('3');
+    expect(start.getAttribute('aria-label')).toBe('Min value: 0, Max value: 3');
+
+    fireEvent.focus(start);
+    const labels = Array.from(container.querySelectorAll('.recharts-brush-texts text'));
+    expect(labels.map(label => label.textContent)).toEqual(['0', '3']);
+  });
+
+  it('moves a traveller along the sorted unique values with the arrow keys', () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <NumberOwnDataChart brush={<Brush travellerWidth={TRAVELLER_WIDTH} onChange={onChange} />} />,
+    );
+    const [start, end] = travellers(container);
+
+    fireEvent.keyDown(end, { key: 'ArrowLeft' });
+    expect(zoomApi.viewport.x.end).toBeCloseTo(2 / 3);
+    expect(end.getAttribute('aria-valuenow')).toBe('2');
+    expect(end.getAttribute('aria-valuetext')).toBe('2');
+    expect(onChange).toHaveBeenLastCalledWith({ startIndex: 0, endIndex: 2 });
+
+    fireEvent.keyDown(start, { key: 'ArrowRight' });
+    expect(zoomApi.viewport.x.start).toBeCloseTo(1 / 3);
+    expect(start.getAttribute('aria-valuenow')).toBe('1');
+    expect(start.getAttribute('aria-valuetext')).toBe('1');
+    expect(onChange).toHaveBeenLastCalledWith({ startIndex: 1, endIndex: 2 });
+  });
+
+  it('counts the values the way a reversed axis shows them', () => {
+    const { container } = render(<NumberOwnDataChart reversed />);
+    const [start, end] = travellers(container);
+    expect(start.getAttribute('aria-valuenow')).toBe('3');
+    expect(start.getAttribute('aria-valuetext')).toBe('3');
+    expect(end.getAttribute('aria-valuenow')).toBe('0');
+    expect(end.getAttribute('aria-valuetext')).toBe('0');
+
+    fireEvent.keyDown(start, { key: 'ArrowRight' });
+    expect(zoomApi.viewport.x.end).toBeCloseTo(2 / 3);
+    expect(start.getAttribute('aria-valuetext')).toBe('2');
+  });
+
+  it('uses tickFormatter for the edge labels and keeps the raw values in ARIA', () => {
+    const { container } = render(
+      <NumberOwnDataChart
+        brush={
+          <Brush
+            travellerWidth={TRAVELLER_WIDTH}
+            tickFormatter={(value, index) => `${index}: ${value}`}
+            alwaysShowText
+          />
+        }
+      />,
+    );
+
+    const texts = Array.from(container.querySelectorAll('.recharts-brush-texts text')).map(text => text.textContent);
+    expect(texts).toEqual(['0: 0', '3: 3']);
+    expect(travellers(container).map(traveller => traveller.getAttribute('aria-valuetext'))).toEqual(['0', '3']);
+  });
+
+  it('maps startIndex and endIndex to the sorted unique values', () => {
+    const { container } = render(
+      <NumberOwnDataChart brush={<Brush startIndex={1} endIndex={2} travellerWidth={TRAVELLER_WIDTH} />} />,
+    );
+
+    expect(zoomApi.viewport.x.start).toBeCloseTo(1 / 3);
+    expect(zoomApi.viewport.x.end).toBeCloseTo(2 / 3);
+    expect(travellers(container).map(traveller => traveller.getAttribute('aria-valuetext'))).toEqual(['1', '2']);
+  });
+
+  it('follows the viewport of a number axis without ZoomAndPan', () => {
+    const { container } = render(<NumberOwnDataChart zoom={null} />);
+    setViewport({ start: 0.25, end: 0.75 });
+
+    expect(visibleDataIndexes()).toEqual({ startIndex: 1, endIndex: 2 });
+    expect(travellers(container).map(traveller => traveller.getAttribute('aria-valuetext'))).toEqual(['1', '2']);
+  });
+
+  it('keeps the first index and follows the last value when the items get more data', () => {
+    const onChange = vi.fn();
+    const chart = (points: number) => (
+      <LineChart width={400} height={300}>
+        <XAxis dataKey="x" type="number" />
+        <YAxis hide />
+        <Line
+          data={Array.from({ length: points }, (_, i) => ({ x: i, uv: i }))}
+          dataKey="uv"
+          isAnimationActive={false}
+        />
+        <ZoomAndPan />
+        <Brush onChange={onChange} />
+        <Probe />
+      </LineChart>
+    );
+    const { rerender } = render(chart(5));
+    setViewport({ start: 0.25, end: 1 });
+    expect(onChange).toHaveBeenLastCalledWith({ startIndex: 1, endIndex: 4 });
+    onChange.mockClear();
+
+    rerender(chart(9));
+
+    expect(zoomApi.viewport.x.start).toBeCloseTo(1 / 8);
+    expect(zoomApi.viewport.x.end).toBe(1);
+    expect(onChange.mock.calls).toEqual([[{ startIndex: 1, endIndex: 8 }]]);
+  });
+
+  it('renders nothing when the graphical items have no data either', () => {
+    const { container } = render(
+      <LineChart width={400} height={300}>
+        <XAxis dataKey="name" />
+        <YAxis hide />
+        <Line data={[]} dataKey="uv" isAnimationActive={false} />
+        <ZoomAndPan />
+        <Brush travellerWidth={TRAVELLER_WIDTH} />
+        <Probe />
+      </LineChart>,
+    );
+
+    expect(container.querySelectorAll('.recharts-brush')).toHaveLength(0);
+  });
+});

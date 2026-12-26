@@ -9,6 +9,7 @@ import { selectCategoricalDimension, selectCategoricalViewport } from '../state/
 import {
   isSamePlacement,
   selectActiveZoomControl,
+  selectBrushStepValues,
   selectDataPlacement,
   selectIsBrushFlipped,
   selectNarrowestBrushWidth,
@@ -84,6 +85,8 @@ export function useBrushIndexes({
   const visibleDataIndexes = useAppSelector(selectVisibleDataIndexes);
   const currentPlacement = useAppSelector(selectDataPlacement);
   const chartData = useChartData();
+  const stepValues = useAppSelector(selectBrushStepValues);
+  const stepData = chartData != null && chartData.length > 0 ? chartData : stepValues;
 
   /** The indexes last told to the app through `onChange`, or that its own props asked for. */
   const reported = useRef<BrushStartEndIndex | null>(null);
@@ -99,7 +102,11 @@ export function useBrushIndexes({
     // Read from the store: an earlier child can move the viewport before the render that shows it.
     const state = readState();
     const placement = state == null ? undefined : selectDataPlacement(state);
-    const data = state?.chartData.chartData;
+    let data: ChartData | undefined;
+    if (state != null) {
+      const chartDataInState = state.chartData.chartData;
+      data = chartDataInState != null && chartDataInState.length > 0 ? chartDataInState : selectBrushStepValues(state);
+    }
     if (state == null || placement == null || data == null || data.length === 0) {
       // The axis has no scale yet, or the data is empty. Data that comes back continues from the last indexes.
       return;
@@ -166,7 +173,7 @@ export function useBrushIndexes({
       showAndReport();
     }
     // The selected values are not read: they run the effect again when the viewport or the data changes.
-  }, [visibleDataIndexes, currentPlacement, chartData, showAndReport]);
+  }, [visibleDataIndexes, currentPlacement, stepData, showAndReport]);
 }
 
 /** Moves one edge of the viewport, up to `minWidth` from the other edge, which keeps its exact value. */

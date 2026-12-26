@@ -164,8 +164,9 @@ export function PanoramaGuide() {
           and the <LinkToApi>Legend</LinkToApi>.
         </li>
         <li>
-          The Brush selects a range of the <code>data</code> prop of the main chart. If only the graphical items have
-          data, the Brush does not render at all.
+          The Brush moves the zoom viewport of the main chart&apos;s categorical axis. It works with data on the chart
+          and with data on the graphical items; without chart-level data it steps along the categories of the axis, or
+          the sorted unique values of the items&apos; data on a number axis.
         </li>
       </ul>
 
