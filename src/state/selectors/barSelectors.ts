@@ -6,6 +6,7 @@ import {
   BaseAxisWithScale,
   selectAxisWithScale,
   selectCartesianAxisSize,
+  selectDisplayedStackedData,
   selectStackGroups,
   selectTicksOfGraphicalItem,
   selectUnfilteredCartesianItems,
@@ -21,6 +22,7 @@ import {
   StackOffsetType,
   TickItem,
 } from '../../util/types';
+import { AxisId } from '../cartesianAxisSlice';
 import { BarRectangleItem, computeBarRectangles } from '../../cartesian/Bar';
 import { selectChartLayout } from '../../context/chartLayoutContext';
 import { ChartData } from '../chartDataSlice';
@@ -90,21 +92,36 @@ export const selectAllVisibleBars: (
 
 export type SizeList = ReadonlyArray<BarCategory>;
 
+const getBarStackAxis = (
+  state: RechartsRootState,
+  id: GraphicalItemId,
+): { axisType: 'xAxis' | 'yAxis'; axisId: AxisId } => {
+  if (selectChartLayout(state) === 'horizontal') {
+    return { axisType: 'yAxis', axisId: selectYAxisIdFromGraphicalItemId(state, id) };
+  }
+  return { axisType: 'xAxis', axisId: selectXAxisIdFromGraphicalItemId(state, id) };
+};
+
 const selectBarStackGroups = (
   state: RechartsRootState,
   id: GraphicalItemId,
   isPanorama: boolean,
 ): AllStackGroups | undefined => {
-  const layout = selectChartLayout(state);
-  const xAxisId = selectXAxisIdFromGraphicalItemId(state, id);
-  const yAxisId = selectYAxisIdFromGraphicalItemId(state, id);
-  if (xAxisId == null || yAxisId == null) {
-    return undefined;
-  }
-  if (layout === 'horizontal') {
-    return selectStackGroups(state, 'yAxis', yAxisId, isPanorama);
-  }
-  return selectStackGroups(state, 'xAxis', xAxisId, isPanorama);
+  const { axisType, axisId } = getBarStackAxis(state, id);
+  return selectStackGroups(state, axisType, axisId, isPanorama);
+};
+
+/**
+ * For each entry in the data of this item, the index of the stacked row it belongs to.
+ * Items with their own data can list the same rows in a different order.
+ */
+export const selectStackRowIndexesOfItem: (
+  state: RechartsRootState,
+  id: GraphicalItemId,
+  isPanorama: boolean,
+) => ReadonlyArray<number> | undefined = (state, id, isPanorama) => {
+  const { axisType, axisId } = getBarStackAxis(state, id);
+  return selectDisplayedStackedData(state, axisType, axisId, isPanorama).rowIndexes[id];
 };
 
 export const selectBarCartesianAxisSize = (state: RechartsRootState, id: GraphicalItemId) => {

@@ -4,7 +4,7 @@ import type { NormalizedStackId } from '../../util/ChartUtils';
 import type { BarSettings } from '../types/BarSettings';
 import { selectUnfilteredCartesianItems } from './axisSelectors';
 import type { CartesianGraphicalItemSettings } from '../graphicalItemsSlice';
-import { selectBarRectangles } from './barSelectors';
+import { selectBarRectangles, selectStackRowIndexesOfItem } from './barSelectors';
 
 const pickStackId = (state: RechartsRootState, stackId: NormalizedStackId): NormalizedStackId => stackId;
 
@@ -76,8 +76,10 @@ const combineStackRects: (
   const stackRects: Array<BarStackItem | undefined> = [];
   allBarIds.forEach(barId => {
     const rectangles = selectBarRectangles(state, barId, isPanorama, undefined);
+    const rowIndexes = selectStackRowIndexesOfItem(state, barId, isPanorama);
     rectangles?.forEach(rect => {
-      const rectIndex = rect.originalDataIndex;
+      // Bars with their own data can list categories in a different order; group by the stacked row.
+      const rectIndex = rowIndexes?.[rect.originalDataIndex] ?? rect.originalDataIndex;
       stackRects[rectIndex] = expandRectangle(stackRects[rectIndex], rect);
     });
   });

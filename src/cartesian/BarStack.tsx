@@ -87,6 +87,8 @@ export const useBarStackClipPathUrl = (index: number): string | undefined => {
   return `url(#${getClipPathId(stackId, index)})`;
 };
 
+export const useIsInBarStack = (): boolean => useContext(BarStackContext) != null;
+
 export const BarStackClipLayer = ({ index, ...rest }: LayerProps & { index: number }) => {
   const clipPathUrl = useBarStackClipPathUrl(index);
   return <Layer className="recharts-bar-stack-layer" clipPath={clipPathUrl} {...rest} />;
@@ -126,8 +128,8 @@ const BarStackClipPath = ({ stackId, radius }: { stackId: NormalizedStackId; rad
   const inflation = maxStrokeWidth == null ? 0 : maxStrokeWidth / 2;
   const clipRadius = inflateRadius(radius, inflation);
   /*
-   * Render one clipPath per rectangle in the stack.
-   * Each rectangle corresponds to one data entry in the chart.
+   * Render one clipPath per stacked row.
+   * Bars that stack on each other share a row, so they share one clip rectangle.
    */
   return (
     <defs>

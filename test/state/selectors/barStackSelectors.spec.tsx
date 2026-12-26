@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { describe, expect, test } from 'vitest';
 import { createSelectorTestCase } from '../../helper/createSelectorTestCase';
-import { Bar, BarChart, BarStack, BarRectangleItem } from '../../../src';
+import { Bar, BarChart, BarStack, BarRectangleItem, XAxis, YAxis } from '../../../src';
 import { PageData } from '../../_data';
 import {
   BarStackItem,
@@ -617,6 +617,54 @@ describe('BarStack Selectors', () => {
       expect(stackRects).toHaveLength(2);
       expect(stackRects?.[0]).toBeUndefined();
       expect(stackRects?.[1]).toEqual(expandRectangle(firstRects[0], secondRects[0]));
+    });
+  });
+
+  describe('when bars have their own data in a different order', () => {
+    const bottom = [
+      { m: 'Jan', v: 100 },
+      { m: 'Feb', v: 20 },
+    ];
+    const top = [
+      { m: 'Feb', v: 30 },
+      { m: 'Jan', v: 50 },
+    ];
+    const renderTestCase = createSelectorTestCase(({ children }) => (
+      <BarChart width={400} height={300}>
+        <XAxis dataKey="m" allowDuplicatedCategory={false} />
+        <YAxis />
+        <BarStack stackId="own-order">
+          <Bar data={bottom} dataKey="v" id="bottom" isAnimationActive={false} />
+          <Bar data={top} dataKey="v" id="top" isAnimationActive={false} />
+          {children}
+        </BarStack>
+      </BarChart>
+    ));
+
+    test('selectStackRects should group rectangles by stacked row instead of data index', () => {
+      let stackRects: ReadonlyArray<BarStackItem | undefined> | undefined,
+        bottomRects: ReadonlyArray<BarRectangleItem> | undefined,
+        topRects: ReadonlyArray<BarRectangleItem> | undefined;
+
+      renderTestCase(state => {
+        stackRects = selectStackRects(state, 'own-order', false);
+        bottomRects = selectBarRectangles(state, 'bottom', false, undefined);
+        topRects = selectBarRectangles(state, 'top', false, undefined);
+      });
+
+      assertNotNull(stackRects);
+      assertNotNull(bottomRects);
+      assertNotNull(topRects);
+
+      expect(bottomRects).toHaveLength(2);
+      expect(topRects).toHaveLength(2);
+      expect(stackRects).toHaveLength(2);
+      expect(stackRects[0]).toEqual(expandRectangle(bottomRects[0], topRects[1]));
+      expect(stackRects[1]).toEqual(expandRectangle(bottomRects[1], topRects[0]));
+      expect(stackRects[0]?.x).toBeCloseTo(81.5, 4);
+      expect(stackRects[0]?.width).toBeCloseTo(132, 4);
+      expect(stackRects[1]?.x).toBeCloseTo(246.5, 4);
+      expect(stackRects[1]?.width).toBeCloseTo(132, 4);
     });
   });
 

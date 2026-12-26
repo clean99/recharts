@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { describe, it, expect } from 'vitest';
-import { createSelectorTestCase } from '../helper/createSelectorTestCase';
-import { Bar, BarChart, BarStack, RechartsThemeProvider } from '../../src';
+import { createSelectorTestCase, rechartsTestRender } from '../helper/createSelectorTestCase';
+import { Bar, BarChart, BarStack, RechartsThemeProvider, XAxis, YAxis } from '../../src';
 import { PageData } from '../_data';
 import { inflateRadius, useBarStackClipPathUrl, useStackId } from '../../src/cartesian/BarStack';
 import { expectLastCalledWith } from '../helper/expectLastCalledWith';
@@ -28,6 +28,53 @@ function expectBarStackClipRects(container: Element, expectedRects: ReadonlyArra
     expect(clipRect.getAttribute('radius'), `radius of clip rect ${index}`).toBe(expected.radius);
   });
 }
+
+type BarStackGeometry = {
+  clipPath: string | null;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+type ClipRectGeometry = {
+  id: string | null;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  radius: string | null;
+};
+
+function readBarStackGeometry(container: Element): {
+  bars: ReadonlyArray<BarStackGeometry>;
+  clipRects: ReadonlyArray<ClipRectGeometry>;
+} {
+  const bars = Array.from(container.querySelectorAll('g.recharts-bar-rectangle')).map(group => {
+    const rect = group.querySelector('path.recharts-rectangle');
+    return {
+      clipPath: group.getAttribute('clip-path'),
+      x: Number(rect?.getAttribute('x')),
+      y: Number(rect?.getAttribute('y')),
+      width: Number(rect?.getAttribute('width')),
+      height: Number(rect?.getAttribute('height')),
+    };
+  });
+  const clipRects = Array.from(
+    container.querySelectorAll('[id^="recharts-bar-stack-clip-path"] path.recharts-rectangle'),
+  ).map(path => ({
+    id: path.closest('clipPath')?.getAttribute('id') ?? null,
+    x: Number(path.getAttribute('x')),
+    y: Number(path.getAttribute('y')),
+    width: Number(path.getAttribute('width')),
+    height: Number(path.getAttribute('height')),
+    radius: path.getAttribute('radius'),
+  }));
+  return { bars, clipRects };
+}
+
+const sortBarsByPosition = (bars: ReadonlyArray<BarStackGeometry>): ReadonlyArray<BarStackGeometry> =>
+  [...bars].sort((a, b) => a.x - b.x || a.y - b.y);
 
 /*
  * Union of the `uv` + `pv` stack rectangles in a 200x200 BarChart with PageData.
@@ -186,6 +233,132 @@ describe('BarStack', () => {
           radius: '11',
         })),
       );
+    });
+  });
+
+  describe('when bars have their own data in a different order', () => {
+    const bottom = [
+      { m: 'Jan', v: 100 },
+      { m: 'Feb', v: 20 },
+    ];
+    const top = [
+      { m: 'Feb', v: 30 },
+      { m: 'Jan', v: 50 },
+    ];
+
+    it('should render one clip path per category stack, matching the shared-data chart', () => {
+      const ownData = readBarStackGeometry(
+        rechartsTestRender(
+          <BarChart width={400} height={300}>
+            <XAxis dataKey="m" allowDuplicatedCategory={false} />
+            <YAxis />
+            <BarStack stackId="own-order" radius={8}>
+              <Bar data={bottom} dataKey="v" isAnimationActive={false} />
+              <Bar data={top} dataKey="v" isAnimationActive={false} />
+            </BarStack>
+          </BarChart>,
+        ).container,
+      );
+      const sharedData = readBarStackGeometry(
+        rechartsTestRender(
+          <BarChart
+            width={400}
+            height={300}
+            data={[
+              { m: 'Jan', v: 100, w: 50 },
+              { m: 'Feb', v: 20, w: 30 },
+            ]}
+          >
+            <XAxis dataKey="m" allowDuplicatedCategory={false} />
+            <YAxis />
+            <BarStack stackId="own-order" radius={8}>
+              <Bar dataKey="v" isAnimationActive={false} />
+              <Bar dataKey="w" isAnimationActive={false} />
+            </BarStack>
+          </BarChart>,
+        ).container,
+      );
+
+      expect(ownData.clipRects).toEqual(sharedData.clipRects);
+      expect(sortBarsByPosition(ownData.bars)).toEqual(sortBarsByPosition(sharedData.bars));
+      expect(ownData.clipRects).toEqual([
+        {
+          id: 'recharts-bar-stack-clip-path-own-order-0',
+          x: 81.5,
+          y: 21.25,
+          width: 132,
+          height: 243.75,
+          radius: '8',
+        },
+        {
+          id: 'recharts-bar-stack-clip-path-own-order-1',
+          x: 246.5,
+          y: 183.75,
+          width: 132,
+          height: 81.25,
+          radius: '8',
+        },
+      ]);
+    });
+
+    it('should keep repeated categories and different data lengths in separate stack rows', () => {
+      const { container } = rechartsTestRender(
+        <BarChart width={400} height={300}>
+          <XAxis dataKey="m" allowDuplicatedCategory={false} />
+          <YAxis />
+          <BarStack stackId="repeated" radius={8}>
+            <Bar
+              data={[
+                { m: 'Jan', v: 100 },
+                { m: 'Feb', v: 20 },
+                { m: 'Jan', v: 10 },
+                { m: 'Mar', v: 5 },
+              ]}
+              dataKey="v"
+              isAnimationActive={false}
+            />
+            <Bar
+              data={[
+                { m: 'Mar', v: 30 },
+                { m: 'Jan', v: 50 },
+                { m: 'Apr', v: 40 },
+                { m: 'Jan', v: 60 },
+                { m: 'Jan', v: 70 },
+              ]}
+              dataKey="v"
+              isAnimationActive={false}
+            />
+          </BarStack>
+        </BarChart>,
+      );
+
+      const { bars, clipRects } = readBarStackGeometry(container);
+      expect(bars).toHaveLength(9);
+      expect(clipRects.map(rect => rect.id)).toEqual([
+        'recharts-bar-stack-clip-path-repeated-0',
+        'recharts-bar-stack-clip-path-repeated-1',
+        'recharts-bar-stack-clip-path-repeated-2',
+        'recharts-bar-stack-clip-path-repeated-3',
+        'recharts-bar-stack-clip-path-repeated-4',
+        'recharts-bar-stack-clip-path-repeated-5',
+      ]);
+      const clipRectsById = new Map(clipRects.map(rect => [rect.id, rect]));
+      const barsByClipId = new Map<string, Array<BarStackGeometry>>();
+      bars.forEach(bar => {
+        const clipId = bar.clipPath?.replace(/^url\(#/, '').replace(/\)$/, '');
+        assertNotNull(clipId);
+        const clipRect = clipRectsById.get(clipId);
+        expect(clipRect, `clip path ${bar.clipPath} of the bar at x=${bar.x} y=${bar.y}`).toBeDefined();
+        assertNotNull(clipRect);
+        expect(clipRect.x).toBeCloseTo(bar.x, 4);
+        expect(clipRect.width).toBeCloseTo(bar.width, 4);
+        expect(clipRect.y).toBeLessThanOrEqual(bar.y);
+        expect(clipRect.y + clipRect.height).toBeGreaterThanOrEqual(bar.y + bar.height);
+        const barsInClip = barsByClipId.get(clipId) ?? [];
+        barsInClip.push(bar);
+        barsByClipId.set(clipId, barsInClip);
+      });
+      expect(Array.from(barsByClipId.keys()).sort()).toEqual(clipRects.map(rect => rect.id).sort());
     });
   });
 
