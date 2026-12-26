@@ -17,23 +17,41 @@ import { DefinitelyStackedGraphicalItem } from '../../types/StackedGraphicalItem
  */
 export type DisplayedStackedDataPoint = Record<StackSeriesIdentifier, number>;
 
-export type DisplayedStackedData = ReadonlyArray<DisplayedStackedDataPoint>;
+export type DisplayedStackedData = {
+  /**
+   * The rows to stack. Values in one row stack on each other.
+   */
+  readonly rows: ReadonlyArray<DisplayedStackedDataPoint>;
+  /**
+   * For each graphical item, the index in `rows` of each of its data entries.
+   * The two orders differ when items have their own data and list the categories differently.
+   */
+  readonly rowIndexes: Readonly<Record<StackSeriesIdentifier, ReadonlyArray<number>>>;
+};
 
 export type StackedCategoryAxis = Pick<BaseCartesianAxis, 'allowDuplicatedCategory' | 'dataKey'>;
 export type DisplayedStackedItem = {
   item: DefinitelyStackedGraphicalItem;
   categoryAxis: StackedCategoryAxis;
 };
-type StackedRowOrders = ReadonlyMap<StackSeriesIdentifier | undefined, ReadonlyArray<number>>;
-const rowOrders = new WeakMap<DisplayedStackedData, StackedRowOrders>();
-export const getStackedRowOrders = (data: DisplayedStackedData) => rowOrders.get(data);
+
+/**
+ * Each item stacks by its own category axis. Items on the same category axis stack on each other
+ * even if their arrays have a different order or length; different category axes align rows by index.
+ * With `allowDuplicatedCategory={false}` and a category `dataKey`, items stack by category.
+ * When one item has the same category several times, each entry keeps a row of its own: the first stacks
+ * with the first entries of that category in the other items, the second with the second, and so on.
+ * Otherwise, items stack by the index in their data.
+ */
 export function combineDisplayedStackedData(
   stackedItems: ReadonlyArray<DisplayedStackedItem>,
   { chartData = [] }: ChartDataState,
 ): DisplayedStackedData {
   const rows: Array<DisplayedStackedDataPoint> = [];
-  const rowsByAxis = new Map<StackedCategoryAxis, Map<string | number, number>>();
-  const orders: Map<StackSeriesIdentifier | undefined, ReadonlyArray<number>> = new Map();
+  const rowIndexes: Record<StackSeriesIdentifier, ReadonlyArray<number>> = {};
+  // The indexes of all rows of each category, per category axis
+  const rowIndexesByAxis = new Map<StackedCategoryAxis, Map<string | number, number>>();
+
   stackedItems.forEach(({ item, categoryAxis }) => {
     // If there is no data on the individual item then we use the root chart data
     const resolvedData = item.data ?? chartData;
@@ -42,29 +60,40 @@ export function combineDisplayedStackedData(
       return;
     }
     const stackIdentifier = getStackSeriesIdentifier(item);
-    const rowsByKey = rowsByAxis.get(categoryAxis) ?? new Map<string | number, number>();
-    rowsByAxis.set(categoryAxis, rowsByKey);
-    const categoryDataKey = categoryAxis.allowDuplicatedCategory ? undefined : categoryAxis.dataKey;
+    const stackByIndex = categoryAxis.allowDuplicatedCategory || categoryAxis.dataKey == null;
+    const rowsByKey = rowIndexesByAxis.get(categoryAxis) ?? new Map<string | number, number>();
+    rowIndexesByAxis.set(categoryAxis, rowsByKey);
+    // How many entries of each category this item had so far
     const occurrences = new Map<string, number>();
-    const rowIndices: Array<number> = [];
-    resolvedData.forEach((entry, index) => {
-      let key: string | number = index;
-      if (categoryDataKey != null) {
-        const categoryValue = String(getValueByDataKey(entry, categoryDataKey, null));
-        const occurrence = occurrences.get(categoryValue) ?? 0;
-        occurrences.set(categoryValue, occurrence + 1);
-        key = `${occurrence}:${categoryValue}`;
+
+    const findRowIndex = (entry: unknown, index: number): number => {
+      if (stackByIndex) {
+        return index;
       }
-      const slot = rowsByKey.get(key) ?? rowsByKey.size;
-      rowsByKey.set(key, slot);
-      const row = (rows[slot] ??= {});
-      Object.assign(row, { [stackIdentifier]: getValueByDataKey(entry, item.dataKey, 0) });
-      rowIndices.push(slot);
-    });
-    if (rowIndices.some((slot, rowIndex) => slot !== rowIndex)) {
-      orders.set(stackIdentifier, rowIndices);
+      const category = String(getValueByDataKey(entry, categoryAxis.dataKey, null));
+      const occurrence = occurrences.get(category) ?? 0;
+      occurrences.set(category, occurrence + 1);
+      const key = `${occurrence}:${category}`;
+      const existing = rowsByKey.get(key);
+      if (existing != null) {
+        return existing;
+      }
+      const rowIndex = rowsByKey.size;
+      rowsByKey.set(key, rowIndex);
+      return rowIndex;
+    };
+
+    const rowIndexesOfItem: Array<number> = [];
+    // Not `map`, because that skips holes in the data, and then the entries after a hole would read the wrong row.
+    for (let index = 0; index < resolvedData.length; index++) {
+      const entry = resolvedData[index];
+      const rowIndex = findRowIndex(entry, index);
+      const row: DisplayedStackedDataPoint = rows[rowIndex] ?? {};
+      row[stackIdentifier] = getValueByDataKey(entry, item.dataKey, 0);
+      rows[rowIndex] = row;
+      rowIndexesOfItem.push(rowIndex);
     }
+    rowIndexes[stackIdentifier] = rowIndexesOfItem;
   });
-  rowOrders.set(rows, orders);
-  return rows;
+  return { rows, rowIndexes };
 }
