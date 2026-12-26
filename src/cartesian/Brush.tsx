@@ -149,8 +149,7 @@ export interface BrushProps<DataPointType, DataValueType> extends DataConsumer<D
    */
   endIndex?: number;
   /**
-   * The formatter function of the edge labels. It receives the data value, or the axis value when
-   * the chart has no chart-level `data`.
+   * The formatter function of ticks.
    */
   tickFormatter?: BrushTickFormatter;
   /**
