@@ -2,6 +2,7 @@ import { createSelector } from 'reselect';
 import type { RechartsRootState } from '../store';
 import type { NormalizedStackId } from '../../util/ChartUtils';
 import type { BarSettings } from '../types/BarSettings';
+import type { BarRectangleItem } from '../../cartesian/Bar';
 import type { IsOffScreen, OffScreenBox } from '../../animation/zoomAnimationRegistry';
 import { selectChartLayout } from '../../context/chartLayoutContext';
 import { selectUnfilteredCartesianItems } from './axisSelectors';
@@ -124,9 +125,10 @@ const combineStackClipPathRects = (
     if (rectangles == null) {
       return;
     }
+    const options = state.barOffScreen[bar.id];
     const barStyles = {
-      transform: bar.offScreen?.transform,
-      style: bar.offScreen?.style,
+      transform: options?.transform,
+      style: options?.style,
       strokeWidth: bar.strokeWidth,
     };
     rectangles.forEach(rect => {
@@ -134,22 +136,20 @@ const combineStackClipPathRects = (
       if (kept[index]) {
         return;
       }
-      const cellProps = bar.offScreen?.cellProps?.[index];
-      const entry = cellProps == null ? rect : { ...rect, ...cellProps };
+      /*
+       * Bar merges the Cell props into the rectangle with Object.assign and passes the result to the
+       * off-screen check as it is, numeric strings and null included. Merge them the same way here;
+       * Object.assign also keeps the rectangle type without a type assertion.
+       */
+      const cellProps = options?.cellProps?.[index];
+      // eslint-disable-next-line prefer-object-spread
+      const entry: BarRectangleItem = cellProps == null ? rect : Object.assign({}, rect, cellProps);
       const styles = [barStyles, entry];
       const box: OffScreenBox =
         layout === 'vertical'
-          ? {
-              y: typeof cellProps?.y === 'number' ? cellProps.y : rect.y,
-              height: typeof cellProps?.height === 'number' ? cellProps.height : rect.height,
-              styles,
-            }
-          : {
-              x: typeof cellProps?.x === 'number' ? cellProps.x : rect.x,
-              width: typeof cellProps?.width === 'number' ? cellProps.width : rect.width,
-              styles,
-            };
-      if (!isOffScreen(box, bar.offScreen?.shape, bar.offScreen?.activeBar)) {
+          ? { y: entry.y, height: entry.height, styles }
+          : { x: entry.x, width: entry.width, styles };
+      if (!isOffScreen(box, options?.shape, options?.activeBar)) {
         kept[index] = true;
       }
     });

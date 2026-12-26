@@ -73,7 +73,9 @@ import { selectActiveTooltipDataKey, selectActiveTooltipIndex } from '../state/s
 import { SetLegendPayload } from '../state/SetLegendPayload';
 import { resolveDefaultProps } from '../util/resolveDefaultProps';
 import { RegisterGraphicalItemId } from '../context/RegisterGraphicalItemId';
-import { BarOffScreenOptions, BarSettings } from '../state/types/BarSettings';
+import { BarSettings } from '../state/types/BarSettings';
+import { BarOffScreenOptions } from '../state/barOffScreenSlice';
+import { SetBarOffScreenOptions } from '../state/SetBarOffScreenOptions';
 import { SetCartesianGraphicalItem } from '../state/SetGraphicalItem';
 import {
   svgPropertiesNoEvents,
@@ -90,7 +92,7 @@ import { getZIndexFromUnknown } from '../zIndex/getZIndexFromUnknown';
 import { propsAreEqual } from '../util/propsAreEqual';
 import { useCells } from '../util/useCells';
 import { AxisId } from '../state/cartesianAxisSlice';
-import { BarStackClipLayer, useStackId } from './BarStack';
+import { BarStackClipLayer, useIsInBarStack, useStackId } from './BarStack';
 import { GraphicalItemId } from '../state/graphicalItemsSlice';
 import { ChartData } from '../state/chartDataSlice';
 import { ColorStyles2D } from '../theme/themeFill';
@@ -1657,16 +1659,20 @@ function BarFn(propsWithFillObject: Props) {
   // stackId may arrive from props or from BarStack context
   const stackId = useStackId(props.stackId);
   const isPanorama = useIsPanorama();
+  const isInBarStack = useIsInBarStack();
   const cells = useCells(props.children);
   const customShape = props.shape === defaultBarShape ? undefined : props.shape;
   const { activeBar, transform, style } = props;
   /*
    * BarStack tests the same options as Bar to decide whether a clip path is still needed, so it has to
    * know about the options that can draw outside of the bar rectangle. Equal options keep the same
-   * reference so that an inline object or function does not restart the bar animation on re-renders.
+   * reference so that an inline object or function does not report a change on every render.
+   * Only bars inside a BarStack report them: no other chart renders stack clip paths.
    */
   const offScreenOptions = useStableOffScreenOptions(
-    customShape != null || activeBar !== false || transform != null || style != null || cells.length > 0
+    isInBarStack &&
+      !isPanorama &&
+      (customShape != null || activeBar !== false || transform != null || style != null || cells.length > 0)
       ? {
           ...(customShape == null ? {} : { shape: customShape }),
           ...(activeBar === false ? {} : { activeBar }),
@@ -1729,8 +1735,8 @@ function BarFn(propsWithFillObject: Props) {
             isPanorama={isPanorama}
             hasCustomShape={customShape != null}
             strokeWidth={themedProps.strokeWidth ?? props.strokeWidth}
-            offScreen={offScreenOptions}
           />
+          {offScreenOptions == null ? null : <SetBarOffScreenOptions id={id} options={offScreenOptions} />}
           <ZIndexLayer zIndex={props.zIndex}>
             <DataLabelThemeContextProvider value={resolveLabelTheme}>
               <BarImpl

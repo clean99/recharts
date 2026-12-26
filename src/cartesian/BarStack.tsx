@@ -77,6 +77,11 @@ export const useStackId = (childStackId: StackId | undefined): NormalizedStackId
   return getNormalizedStackId(childStackId);
 };
 
+/**
+ * Whether this Bar is rendered inside a `BarStack`, which is the only component that renders stack clip paths.
+ */
+export const useIsInBarStack = (): boolean => useContext(BarStackContext) != null;
+
 export const defaultBarStackProps = {
   radius: 0,
 } as const satisfies Partial<BarStackProps>;

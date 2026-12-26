@@ -827,6 +827,54 @@ describe('elements outside of the zoomed plot area', () => {
       expectBarsReferenceExistingClipPaths(container);
     });
 
+    const cellCoordinateCases: ReadonlyArray<{
+      name: string;
+      cellProps: Record<string, unknown>;
+      vertical: boolean;
+    }> = [
+      { name: 'numbers', cellProps: { x: 100, width: 500 }, vertical: false },
+      { name: 'numeric strings', cellProps: { x: '100', width: '500' }, vertical: false },
+      { name: 'a null x', cellProps: { x: null }, vertical: false },
+      { name: 'vertical numeric strings', cellProps: { y: '100', height: '500' }, vertical: true },
+    ];
+
+    it.each(cellCoordinateCases)(
+      'are kept when a Cell overrides the coordinates with $name',
+      ({ cellProps, vertical }) => {
+        const { container } = render(
+          <BarChart {...size} data={stackData} layout={vertical ? 'vertical' : 'horizontal'}>
+            {vertical ? (
+              <>
+                <XAxis type="number" hide />
+                <YAxis type="category" dataKey="name" hide />
+              </>
+            ) : (
+              <XAxis dataKey="name" hide />
+            )}
+            <BarStack radius={8}>
+              <Bar dataKey="uv" isAnimationActive={false}>
+                {stackData.map(entry => (
+                  <Cell key={entry.name} {...(entry.name === '#0' ? cellProps : {})} />
+                ))}
+              </Bar>
+              <Bar dataKey="pv" isAnimationActive={false} />
+            </BarStack>
+            <ZoomAndPan />
+            <Probe />
+          </BarChart>,
+        );
+        if (vertical) {
+          setViewport({ y: { start: 0.5, end: 0.6 } });
+        } else {
+          setViewport({ x: { start: 0.5, end: 0.6 } });
+        }
+        // the 14 visible bars, and index 0 whose Cell puts it inside the visible area
+        expect(count(container, '.recharts-bar-rectangle')).toBe(29);
+        expect(count(container, STACK_CLIP_PATH)).toBe(15);
+        expectBarsReferenceExistingClipPaths(container);
+      },
+    );
+
     it('are all rendered in the panorama of a Brush', () => {
       const stack = (
         <BarStack radius={8}>

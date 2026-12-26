@@ -1,7 +1,7 @@
 import React, { ReactNode } from 'react';
 import { act } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Bar, BarChart, Cell, LabelList, Tooltip, useZoom, ZoomAndPan } from '../../../src';
+import { Bar, BarChart, BarStack, Cell, LabelList, Tooltip, useZoom, ZoomAndPan } from '../../../src';
 import type { UseZoomResult } from '../../../src';
 import { PageData } from '../../_data';
 import { createSelectorTestCase } from '../../helper/createSelectorTestCase';
@@ -167,6 +167,88 @@ describe('Bar should not re-animate when the surrounding component re-renders', 
 
       expect(getLabels(container)).toEqual(labels);
       expect(onAnimationStart).toHaveBeenCalledTimes(startsBefore);
+    });
+  });
+
+  describe('in a BarStack when options that can draw outside of the bars change', () => {
+    const options = {
+      styleFill: 'red',
+      activeFill: 'red',
+      shapeRadius: 0,
+      transform: 'translate(0 0)',
+    };
+
+    function resetOptions() {
+      options.styleFill = 'red';
+      options.activeFill = 'red';
+      options.shapeRadius = 0;
+      options.transform = 'translate(0 0)';
+    }
+
+    function BarChartWithOptions({ children }: { children?: ReactNode }) {
+      return (
+        <BarChart width={400} height={400} data={smallerData}>
+          <BarStack radius={8}>
+            <Bar
+              dataKey="pv"
+              style={{ fill: options.styleFill }}
+              activeBar={{ fill: options.activeFill }}
+              shape={{ radius: options.shapeRadius }}
+              transform={options.transform}
+              onAnimationStart={onAnimationStart}
+              onAnimationEnd={onAnimationEnd}
+            >
+              <LabelList dataKey="pv" />
+            </Bar>
+          </BarStack>
+          {children}
+        </BarChart>
+      );
+    }
+
+    const renderTestCase = createSelectorTestCase(BarChartWithOptions);
+
+    beforeEach(resetOptions);
+
+    it.each([
+      {
+        option: 'style',
+        change: () => {
+          options.styleFill = 'blue';
+        },
+      },
+      {
+        option: 'activeBar',
+        change: () => {
+          options.activeFill = 'blue';
+        },
+      },
+      {
+        option: 'shape',
+        change: () => {
+          options.shapeRadius = 4;
+        },
+      },
+      {
+        option: 'transform',
+        change: () => {
+          options.transform = 'translate(9 0)';
+        },
+      },
+    ])('should not restart the animation when the $option value changes', async ({ change }) => {
+      const { container, animationManager, rerenderSameComponent } = renderTestCase();
+      await animationManager.completeAnimation();
+
+      expect(getLabels(container)).toEqual(['2400', '4567']);
+      expect(onAnimationStart).toHaveBeenCalledTimes(1);
+      expect(onAnimationEnd).toHaveBeenCalledTimes(1);
+
+      change();
+      rerenderSameComponent();
+
+      expect(getLabels(container)).toEqual(['2400', '4567']);
+      expect(onAnimationStart).toHaveBeenCalledTimes(1);
+      expect(onAnimationEnd).toHaveBeenCalledTimes(1);
     });
   });
 });

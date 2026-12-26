@@ -22,8 +22,10 @@ import { zIndexReducer } from './zIndexSlice';
 import { eventSettingsReducer } from './eventSettingsSlice';
 import { renderedTicksReducer } from './renderedTicksSlice';
 import { zoomReducer } from './zoomSlice';
+import { barOffScreenReducer } from './barOffScreenSlice';
 
 export type RechartsRootState = {
+  barOffScreen: ReturnType<typeof barOffScreenReducer>;
   brush: ReturnType<typeof brushReducer>;
   cartesianAxis: ReturnType<typeof cartesianAxisReducer>;
   chartData: ReturnType<typeof chartDataReducer>;
@@ -44,6 +46,7 @@ export type RechartsRootState = {
 };
 
 const rootReducer: Reducer<RechartsRootState> = combineReducers({
+  barOffScreen: barOffScreenReducer,
   brush: brushReducer,
   cartesianAxis: cartesianAxisReducer,
   chartData: chartDataReducer,
