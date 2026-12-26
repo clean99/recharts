@@ -80,7 +80,7 @@ export const selectTooltipDataKey = (
   state: RechartsRootState,
   tooltipEventType: TooltipEventType | undefined,
   trigger: TooltipTrigger,
-): DataKey<any> | undefined => {
+): DataKey<unknown> | undefined => {
   if (tooltipEventType == null) {
     return undefined;
   }
